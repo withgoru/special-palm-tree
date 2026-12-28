@@ -1,6 +1,6 @@
 # 새 repo 초기 설정 프롬프트
 
-빈 GitHub repo를 만든 뒤, Claude Code 세션에 아래 "프롬프트" 전체를 붙여넣어 사용한다.
+README와 라이선스 없이 빈 **public** GitHub repo를 만든 뒤, Claude Code 세션에 아래 "프롬프트" 전체를 붙여넣어 사용한다.
 
 ## 프롬프트
 
@@ -30,6 +30,7 @@
 **언어와 커밋**
 - 커밋은 Conventional Commits를 따르며 영어로 작성한다.
 - squash 머지만 쓴다. PR 제목과 본문이 커밋 메시지가 되므로 둘 다 영어로 작성한다.
+- PR 제목은 `type: summary` 형식이다. (예: `feat: add login page`)
 - 문서, issue, PR 코멘트는 한글로 작성해도 된다.
 
 **완료 기준**
@@ -61,10 +62,10 @@ GitHub 기본 라벨 중 `bug`, `documentation`, `enhancement`, `question`은 �
 ### 진행 순서
 
 1. 제목에 repo 이름만 적은 `README.md`를 만들고 `docs: add README`로 커밋해 `main`에 push한다. `main`에 직접 push하는 것은 이 첫 커밋만 허용한다.
-2. 아래 repo 설정을 안내한다. 세션에서 설정 변경이 막힐 수 있으므로, 그 경우 내가 직접 하고 너는 API로 읽어서 확인한다.
-3. 라벨을 만든다.
+2. 아래 repo 설정을 안내한다. 세션에서 설정 변경이 막힐 수 있으므로, 그 경우 내가 직접 하고 너는 API로 읽어서 확인한다. 설정이 확인된 뒤 다음 단계로 간다.
+3. 라벨을 만든다. 색은 `type:` `1d76db`, `platform:` `c5def5`, `priority:` high `d73a4a` / medium `fbca04` / low `0e8a16`, `status:` blocked `b60205` / needs-decision `5319e7`.
 4. "개발 원칙 문서화" issue를 만든다. (`type:docs`, `priority:high`)
-5. 브랜치에서 `CONTRIBUTING.md`(원칙 전체, 한글), `CLAUDE.md`(에이전트용 요약), `LICENSE`를 작성해 PR을 올린다. `CLAUDE.md`에는 머지 금지, 결정 규칙, 보안 규칙을 빠뜨리지 않는다.
+5. 브랜치에서 `CONTRIBUTING.md`(원칙 전체, 한글), `CLAUDE.md`(에이전트용 요약), `LICENSE`를 작성해 PR을 올린다. `CLAUDE.md`에는 "작업 전에 `CONTRIBUTING.md`를 읽는다", GitHub Flow, 영어 커밋·PR, advisor 리뷰, 머지 금지, 라벨 규칙, 결정 규칙, 보안 규칙을 빠뜨리지 않는다.
 6. advisor 리뷰를 받고 반영한 뒤 나에게 머지를 요청한다.
 
 ### repo 설정
