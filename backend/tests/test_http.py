@@ -344,3 +344,14 @@ def test_tls_uses_the_original_name() -> None:
         assert dialer.calls == [(PUBLIC, 443)] * 2
         assert names == ["feed.test", "other.test"]
         assert Handler.seen == [("/", "feed.test", "identity")]
+
+
+@pytest.mark.parametrize("path", ["/a;id=7?x=1", "/a;b/c;d", "/p?q=1;2&r=%3B"])
+def test_path_and_query_reach_the_server_unchanged(port: int, path: str) -> None:
+    async def resolve(host: str, port: int) -> list[str]:
+        return [PUBLIC]
+
+    asyncio.run(
+        fetch_bytes(f"http://feed.test{path}", resolve=resolve, dial=Dialer(port))
+    )
+    assert Handler.seen == [(path, "feed.test", "identity")]

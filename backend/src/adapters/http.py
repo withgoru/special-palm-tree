@@ -70,6 +70,18 @@ def parse_url(url: str, base: str | None, service_domain: str = "") -> Url:
     return Url(href, parts.scheme, host, port, has_userinfo)
 
 
+def _wire_url(href: str) -> httpcore.URL:
+    # httpcore would re-parse a string with urlparse, which drops ";params".
+    parts = urlsplit(href)
+    target = f"{parts.path}?{parts.query}" if parts.query else parts.path
+    return httpcore.URL(
+        scheme=parts.scheme,
+        host=parts.hostname or "",
+        port=parts.port,
+        target=target,
+    )
+
+
 class _PinnedBackend(httpcore.AsyncNetworkBackend):
     def __init__(self, resolve: Resolve, dial: httpcore.AsyncNetworkBackend) -> None:
         self._resolve = resolve
@@ -133,8 +145,8 @@ async def fetch_bytes(
                 async def request(href: str) -> AsyncGenerator[Response]:
                     async with pool.stream(
                         "GET",
-                        href,
-                        headers=_HEADERS,
+                        _wire_url(href),
+                        headers=[("Host", urlsplit(href).netloc), *_HEADERS],
                         extensions={"timeout": {"connect": CONNECT_SECONDS}},
                     ) as response:
                         headers = {
