@@ -61,7 +61,8 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions (user_id);
 
 CREATE TABLE feeds (
-    id INTEGER PRIMARY KEY,
+    -- AUTOINCREMENT: work in flight must never attach to a reused id.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL UNIQUE,
     title TEXT,
     status TEXT NOT NULL DEFAULT 'pending'
@@ -89,7 +90,8 @@ CREATE INDEX subscriptions_feed ON subscriptions (feed_id);
 
 -- A row is either a feed item (feed_id) or a saved URL (owner_id), never both.
 CREATE TABLE items (
-    id INTEGER PRIMARY KEY,
+    -- AUTOINCREMENT: work in flight must never attach to a reused id.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     feed_id INTEGER REFERENCES feeds (id) ON DELETE CASCADE,
     owner_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
     dedupe_key TEXT NOT NULL,
@@ -103,6 +105,8 @@ CREATE TABLE items (
     CHECK (source_item_id IS NULL OR owner_id IS NOT NULL),
     UNIQUE (feed_id, dedupe_key)
 );
+-- Counting a feed's recent items.
+CREATE INDEX items_feed_created ON items (feed_id, created_at);
 CREATE UNIQUE INDEX items_saved_dedupe ON items (owner_id, dedupe_key) WHERE feed_id IS NULL;
 -- For the foreign key actions: the partial unique index above cannot serve them.
 CREATE INDEX items_owner ON items (owner_id) WHERE owner_id IS NOT NULL;

@@ -144,3 +144,14 @@ def test_user_ids_are_not_reused(db: sqlite3.Connection) -> None:
     db.execute("DELETE FROM users WHERE id = 2")
     cursor = db.execute("INSERT INTO users (email) VALUES ('c@example.com')")
     assert cursor.lastrowid == 3
+
+
+@pytest.mark.parametrize("table", ["feeds", "items"])
+def test_deleted_id_is_not_reused(db: sqlite3.Connection, table: str) -> None:
+    insert = {
+        "feeds": "INSERT INTO feeds (url) VALUES (?)",
+        "items": "INSERT INTO items (feed_id, dedupe_key) VALUES (1, ?)",
+    }[table]
+    first = db.execute(insert, ("a",)).lastrowid
+    db.execute(f"DELETE FROM {table} WHERE id = ?", (first,))  # noqa: S608
+    assert db.execute(insert, ("b",)).lastrowid != first
