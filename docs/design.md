@@ -1,0 +1,272 @@
+# 1차 버전 설계
+
+기획과 결정 기록: issue #7
+
+## 1. 범위
+
+**1차에 포함**
+- 이메일 OTP 가입·로그인, 사용자 계정, 계정 삭제
+- 사용자별 피드 구독, 저장 URL, 읽음 상태, Discord webhook
+- 피드 추가·삭제, 주기 수집
+- 페이지 URL 저장
+- 피드 글과 저장 URL의 통합 목록, 읽음 처리
+- Discord webhook 전송
+
+**2차 이후:** `/save` 명령, Discord 버튼, 전송 규칙(채널 분기, 하루 요약), 본문 추출, 태그
+
+**하지 않음:** 팀·공유 기능, 관리자 화면, 비밀번호·소셜 로그인, AI 요약, 모바일 앱, 전문 검색
+
+"서비스에서 읽기"는 1차에서 제목, 요약(텍스트), 원문 링크까지다.
+
+## 2. 구성
+
+| 역할 | 선택 |
+|---|---|
+| 화면 | SvelteKit 정적 빌드(SSR 없음), shadcn-svelte, Iconoir(`@iconify-json/iconoir`) |
+| API, 수집, 전송 | FastAPI, Cloudflare Python Workers |
+| DB | Cloudflare D1 |
+| 주기 실행 | Cron Triggers (1분) |
+| 로그인 | 직접 구현 (이메일 OTP) |
+| 인증 메일 | Resend 무료 플랜, Owner 보유 도메인으로 발신 |
+| 가입 남용 방지 | Cloudflare Turnstile |
+
+운영 주소는 하나만 연다. `preview_urls = false`를 명시해, 옛 버전이 운영 DB에 연결된 채 열려 있지 않게 한다.
+
+Worker 하나가 정적 파일, `/api/*`, cron을 모두 담당하는 것을 목표로 한다. Python Worker에서 이 조합이 되는지는 첫 구현에서 확인하고, 안 되면 이 문서를 고친다.
+
+```text
+브라우저 ─ Worker(정적 화면, /api) ─ D1
+                 └─ Resend (로그인 코드)
+Cron(1분) ─ Worker(수집 → 저장 → 전송) ─ RSS 사이트, Discord webhook
+```
+
+### 코드 구조
+
+```text
+backend/
+  core/       # 피드 해석, 중복 판정, 메시지 구성 (Cloudflare 의존 없음)
+  adapters/   # D1, HTTP, 설정 (Cloudflare 의존)
+  api/        # FastAPI 라우터
+frontend/     # SvelteKit
+docs/
+```
+
+VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목표로 한다.
+
+## 3. 데이터
+
+피드와 글은 사용자 사이에 **공유**하고(한 번만 수집), 구독·읽음·전송·저장 URL은 **사용자별**로 둔다.
+
+| 테이블 | 주요 컬럼 |
+|---|---|
+| `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
+| `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
+| `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
+| `app_state` | `key`, `value` (마지막 수집 cron 성공 시각) |
+| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 백업 보관 기간이 지나면 지운다) |
+| `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
+| `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
+| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
+| `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique, `notify`(기본 1) |
+| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id` |
+| `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
+| `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
+
+- `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
+- 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
+- 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
+- 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 D1 Time Travel의 보관 기간 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표를 내보내고, 복구 뒤 해당 계정을 다시 삭제하고 내보낸 행을 `deleted_accounts`에 다시 넣는다.
+- 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
+- 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
+
+## 4. 동작
+
+**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 D1 Time Travel을 쓰며, 보관 기간은 공식 문서로 확인하고 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
+
+**언어:** 화면 언어는 ① 이 브라우저에서 고른 값(`localStorage`) ② 로그인한 계정의 `users.locale` ③ 브라우저 언어 순으로 정한다. 로그인 때 고른 값이 있으면 `users.locale`을 그 값으로 갱신한다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
+
+### 가입과 로그인
+가입과 로그인은 같은 화면이다. 코드를 확인했을 때 계정이 없으면 만든다.
+
+**가입 방식:** 설정값 `SIGNUP_MODE`가 `invite`(1차)면 `invites`에 있거나 이미 가입한 주소에만 코드를 보낸다. 초대되지 않은 주소도 응답과 안내는 같다. Owner가 `invites`에 주소를 직접 넣는다(관리자 화면 없음). 초대를 지워도 이미 만든 계정은 남으며, 막으려면 계정을 삭제한다. `open`으로 바꾸면 누구나 가입한다. 값이 없거나 모르는 값이면 `invite`로 동작한다. `invite` 모드에서는 `verify`가 계정을 만들 때도 초대를 다시 확인하며(조건부 `INSERT`에 포함), 초대가 없으면 다른 실패와 같이 응답한다.
+
+**공개 전 점검:** `open`으로 바꾸기 전에 (계정 삭제 후 재가입으로 `rate_events`가 초기화되는 문제를 포함해) 발송 한도, 가입 상한, 피드 상한, 개인정보 안내, 관리 수단(차단·삭제)을 다시 정하고 advisor 보안 리뷰를 받는다.
+
+1. 메일 주소를 입력하고 Turnstile을 통과한다. 서버가 응답 전에 siteverify로 토큰을 검증하고, 실패하면 코드를 만들지 않는다. `request`는 난수 32바이트 `challenge_id`를 `__Host-` 접두사의 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키로 주고(유효한 것이 있으면 재사용), 6자리 코드를 만들어 보낸다. 가입 여부나 제한 초과와 관계없이 응답 코드와 안내는 같다.
+   - DB 작업과 발송은 진입점에서 전달받은 `ctx.waitUntil()`로 응답 뒤에 처리한다. FastAPI `BackgroundTasks`는 쓰지 않는다. 발송 실패는 주소와 코드를 뺀 로그로 남긴다.
+   - `verify`는 `email`, `code`, challenge 쿠키를 받는다. challenge가 일치하는 코드만 시도 횟수를 올린다. 정규화한 메일의 HMAC이 그 행의 `email_hash`와 같을 때만 그 메일로 로그인하거나 계정을 만든다. 불일치를 포함한 실패 응답은 모두 같다. "A의 코드 + B의 메일"이 거부되는 테스트를 둔다.
+2. 코드는 10분 뒤 만료하고 한 번만 쓴다. 새 코드를 만들면 같은 challenge의 이전 코드만 폐기한다. 5번 틀리면 폐기한다.
+3. 성공하면 30일짜리 세션을 만든다. 로그아웃하면 세션을 지운다.
+4. 가입 상한은 조건부 `INSERT` 하나로 지켜 동시 가입에도 넘지 않는다. 상한(10명)에 도달하면 새 계정을 만들지 않고 가입 마감을 안내한다. 이 안내는 코드를 확인한 사람에게만 보인다.
+
+발송 제한: 메일 주소당 60초에 1번, 24시간에 5번. IP(IPv6는 `/64`)당 1시간에 3번. 전체 24시간에 50번(메일을 보내지 않는 요청은 IP 한도에만 센다)이며, 그중 20번은 기존 사용자 몫으로 남긴다(응답은 똑같다). 제한 검사와 코드 생성은 원자적으로 한다. 전체 한도를 소진시켜 로그인을 막는 공격은 Turnstile로 줄인다.
+
+### 복구
+- 메일 계정을 잃은 사용자는 1차에서 복구 기능이 없다. Owner는 D1에 세션 해시를 직접 넣어 자기 계정에 들어갈 수 있다.
+- 쿠키 유출이 의심되면 그 사용자의 `sessions`를 지운다. 사용자는 "모든 기기에서 로그아웃"을 쓸 수 있다.
+
+### webhook 설정
+- 사용자는 자기 Discord webhook URL을 등록한다. URL을 해석해 호스트가 `discord.com`이고 경로가 `/api/webhooks/{숫자}/{토큰}` 전체와 일치하며 쿼리가 없는 것만 받는다. 리다이렉트는 따라가지 않는다.
+- 저장할 때 시험 메시지를 보내 확인한다(사용자당 시간당 5번).
+- AES-GCM(매번 새 nonce, `user_id`를 AAD로)으로 암호화해 저장하고, 키는 Worker secret에 둔다. 화면에는 등록 여부와 끝 4자리만 보여준다.
+- Discord가 `401`/`404`를 주면 `invalid`로 바꾸고 전송을 멈춘 뒤 화면에 알린다.
+- `webhook_status`가 `ok`일 때만 전송 대기를 만든다. `invalid`가 되거나 webhook을 지우면 남은 대기를 지운다. 나중에 등록해도 지난 글은 보내지 않는다.
+
+### 피드 구독
+사용자당 구독 추가는 24시간에 30번까지다. 전체 90개가 차면 새 피드는 거부하고 그렇게 알린다. 이미 있는 피드는 구독할 수 있다.
+
+**사이트 주소:** 이미 있는 피드 주소면 가져오지 않는다. 새 주소면 요청 안에서 한 번 가져온다(HTML 해석의 CPU 사용은 첫 단계에서 측정한다). HTML이면 `<head>`의 `<link rel="alternate">` 가운데 첫 RSS/Atom(`application/rss+xml`, `application/atom+xml`) 주소를 골라 피드 주소로 삼는다. 상대 주소는 절대 주소로 바꾸고, 찾은 주소에도 입력과 같은 검사(SSRF 차단, 리다이렉트·크기 제한)를 다시 적용한다. 흔한 경로를 추측해 요청하지 않으며, 한 번만 따라간다. 이 요청은 구독 추가 한도에 센다. 없으면 `feed_not_found`를 돌려준다. 시간 초과, `4xx`/`5xx`, 크기 초과, HTML도 피드도 아닌 응답은 저장하지 않고 이유를 돌려준다. 한도는 요청 전에 기록한다. 중복 판정과 `feeds` 저장은 찾은 피드 주소로 한다.
+
+새 URL이면 피드를 만들고 아래대로 수집한다. 이미 있는 피드면 구독만 추가하고, 저장돼 있는 최근 5개를 그 사용자에게 한 메시지로 보낸다.
+
+1. `pending`으로 저장하고 화면에 "처리 중입니다. 잠시 후 확인해주세요"를 보여준다.
+2. 다음 cron이 `next_fetch_at`이 지난 피드 중 `pending`을 먼저 수집한다.
+3. 최근 글을 최대 50개 저장한다. 50개를 넘는 글은 내용 없이 `dedupe_key`만 저장해 다음 수집에서 새 글로 판정되지 않게 한다.
+4. 구독자마다 최근 5개만 전송 대기에 넣고 한 메시지로 보낸 뒤 `first_sent_at`을 기록한다. 나머지는 Discord로 보내지 않는다.
+5. 성공하면 첫 등록 글을 저장한 시각 이후로 `initialized_at`을 기록한다. `initialized_at`이 없는 피드는 상태와 관계없이 이 첫 등록 규칙을 적용한다.
+6. 실패하면 `error`와 이유를 화면에 보여준다. 강제 종료돼 이유를 남기지 못한 `pending` 피드는, 다음 cron에서 `fail_count`가 3 이상이면 `error`로 바꾼다.
+
+"최근"은 `published_at` 순이며, 없으면 피드에 나온 순서를 따른다.
+
+### 주기 수집
+- cron은 **전송을 먼저** 하고 수집한다. 수집이 CPU 한도로 중단돼도 전송은 실행된다.
+- 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌리고 `last_success_at`을 기록한다(`304`도 성공이다). 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
+- cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
+- `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
+- 한 번에 앞에서부터 200개까지만 해석한다. `initialized_at`이 있는 피드에서 새 글이 한 번에 50개를 넘거나 최근 24시간에 200개를 넘으면, 저장하지 않고 피드를 `stopped`로 바꾼다. 24시간 집계에서 첫 등록 때 저장한 행은 뺀다(`created_at > initialized_at`인 행만 센다).
+- `stopped` 피드는 cron에서 제외한다(`error`는 계속 재시도한다). 구독자가 다시 켜면(피드당 하루 1번) `status`를 `pending`, `next_fetch_at`을 현재, `fail_count`를 0으로 바꾸고 `etag`, `last_modified`, `initialized_at`을 비워 다시 수집한다. 이미 저장한 글은 다시 전송하지 않는다.
+- 알려진 제한: 오래된 글이 먼저 나오는 200개 초과 피드는 새 글을 놓칠 수 있다.
+- 제목과 URL 길이를 제한하고(URL 2,000자), `dedupe_key`는 고정 길이 해시로 저장한다.
+- 새 글만 저장하고, `webhook_status`가 `ok`인 구독자의 전송 대기를 `INSERT … SELECT`로 만든다. `items`와 `deliveries`는 한 `batch()`로 저장한다.
+- 실패하면 간격을 두 배씩 늘려 최대 24시간. 10회 연속 실패하면 `error`로 표시하고, 24시간 간격으로 계속 시도한다.
+
+### 전송
+- 대기 중인 글을 **사용자와 피드별로** 묶어 최대 5개를 한 메시지(embed)로 보낸다. 저장 URL은 따로 묶는다. cron 한 번에 최대 2개 메시지이며, 한 사용자가 독점하지 않도록 오래 기다린 사용자부터 사용자당 1개씩 보낸다.
+- 새 글은 수집한 다음 cron부터 전송된다.
+- 처리량은 30분에 최대 60개 메시지다. 구독이 몰리면 35분을 넘길 수 있다. CPU를 측정한 뒤 늘린다.
+- 제목 200자, 요약 300자로 자른다.
+- `429`면 `retry_after` 동안 **그 사용자의** webhook 전송을 멈춘다(`webhook_blocked_until`). 시도 횟수에 넣지 않는다.
+- 그 밖의 오류는 1, 2, 4, 8분 간격으로 최대 5회 시도한 뒤 `failed`.
+- 전송은 "최소 1회"라서, 드물게 중복될 수 있다.
+
+### URL 저장
+- 저장할 때 페이지 제목을 가져온다. 실패하면 URL을 제목으로 쓴다.
+- 저장한 URL도 저장한 사용자의 Discord로 보낸다.
+
+### 피드 글 저장
+- 글의 URL, 제목, 요약을 복사해 내 저장 항목(`owner_id`)을 만들고 `source_item_id`(원본 삭제 시 `NULL`)를 둔다. 외부 요청과 Discord 전송은 없다. 500개 한도에 세고, 시간당 URL 저장 한도에는 세지 않는다. 같은 URL을 이미 저장했으면 그대로 둔다.
+- "전체"와 "안 읽음"에서는 원본이 내 구독 피드에 있고 내용이 비지 않은 동안 복사본을 숨긴다. "저장"에는 복사본이 보인다. 저장할 때 읽음 상태도 복사하고, 이후 읽음 변경("모두 읽음" 포함)은 원본과 복사본에 함께 적용한다.
+- 복사본은 보관 기간 정리와 구독 해지의 영향을 받지 않는다. 원본이 사라지면 "전체"에도 보인다.
+- 원본 항목의 "저장됨"은 같은 URL의 내 저장 항목이 있는지로 판단한다. 저장 취소는 `source_item_id`가 있는 복사본만 바로 지우고, 직접 저장한 항목이면 화면에서 삭제 확인을 받는다.
+
+### 피드별 Discord 알림
+전송 대기는 `notify = 1`인 구독에만 만든다. 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
+
+## 5. API
+
+| 메서드와 경로 | 설명 |
+|---|---|
+| `POST /api/auth/request`, `POST /api/auth/verify`, `POST /api/auth/logout` | 로그인 코드 요청, 확인, 로그아웃 |
+| `GET /api/me`, `DELETE /api/me`, `POST /api/me/logout-all` | 내 정보, 계정 삭제, 전체 로그아웃 |
+| `PUT /api/me/webhook`, `DELETE /api/me/webhook` | webhook 등록(시험 전송), 삭제 |
+| `PUT /api/me/locale` | 언어 저장 (`ko`/`en`) |
+| `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
+| `PATCH /api/feeds/{id}` | 내 구독의 `notify` 바꾸기 |
+| `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
+| `GET /api/items?filter=unread\|all\|saved&feed_id=&cursor=` | 통합 목록. `feed_id`는 내가 구독한 피드만(아니면 404) |
+| `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
+| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리하며 D1 일일 쓰기 한도를 쓴다 |
+| `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 Worker가 처리하며, 감시는 본문 `ok`까지 확인 |
+| `PATCH /api/items/{id}` | 읽음 상태 |
+| `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
+
+- 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
+- 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
+
+## 6. 제약 조건
+
+### 플랫폼 (무료 플랜, 구현 전 공식 문서로 확인)
+
+| 항목 | 한도 |
+|---|---|
+| CPU | 호출당 10ms |
+| 외부 요청 | 호출당 50개 |
+| D1 쿼리 | 호출당 50개로 가정 (자료에 따라 1,000개라고 해서 첫 구현에서 확인) |
+| D1 하루 | 읽기 500만 행, 쓰기 10만 행 |
+| Resend 무료 | 하루 100통, 월 3,000통. 도메인 인증이 없으면 Resend 계정 본인 주소로만 보낼 수 있다고 알려져 있어, Owner 보유 도메인을 Resend에 인증해 쓴다(DNS 레코드 추가는 Owner) |
+| Discord | 메시지당 embed 10개, 총 6000자, `429`의 `retry_after` |
+
+- 누구나 `/api` 요청을 반복해 무료 요청 한도(하루 10만 번)를 소진시킬 수 있다. 받아들인 위험이다. 정적 파일은 Worker를 거치지 않게 한다.
+- 구독자별 전송 대기와 상태 갱신, 인덱스 쓰기도 D1 쓰기에 포함된다. 부하가 상한에 가까우면 하루 10만 행을 넘을 수 있어 첫 배포 뒤 실제 값을 본다.
+- CPU 10ms가 가장 큰 위험이다. 첫 배포에서 측정하고, 넘으면 cron당 피드 수를 줄인다. 그래도 넘으면 유료 전환을 Owner가 결정한다.
+- 쓰기는 `batch()`로 묶는다. D1은 쿼리당 바인딩 변수가 100개라 큰 다중 행 `INSERT`를 쓰지 않는다.
+- cron당 피드 수를 줄이면 피드 상한도 함께 줄어든다. (2개면 60개)
+
+### 우리 기본값
+
+| 항목 | 값 |
+|---|---|
+| 피드 수 | 서비스 전체 90개, 사용자당 20개 |
+| 사용자 수 | 최대 10명 |
+| 저장 URL | 사용자당 500개, 시간당 30개 |
+| 수집 주기 | 30분 |
+| 요청 타임아웃 | 10초 |
+| 응답 크기 | 최대 1MB (첫 배포 측정 후 조정) |
+| 리다이렉트 | 최대 3회 |
+
+### 보관
+- 저장한 날(`created_at`)을 기준으로, 구독자가 모두 읽은 피드 글은 90일, 그렇지 않은 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
+- 저장 URL은 지우기 전까지 보관한다.
+- 만든 지 24시간이 지난 로그인 코드(발송 제한 계산에 필요)와 만료된 세션, 백업 보관 기간이 지난 `deleted_accounts` 행도 함께 지운다.
+- 보관 정리는 하루 한 번 별도 cron으로 나눠서 실행한다.
+
+## 7. 보안
+
+- `/api/auth/*`를 뺀 모든 API는 세션이 없으면 거부한다. 정적 화면에는 데이터를 넣지 않는다.
+- 세션 쿠키는 `__Host-` 접두사에 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
+- 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고, 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
+- 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 `CF-Connecting-IP`를 HMAC해서 저장한다.
+- Resend API 키, HMAC secret, webhook 암호화 키, Turnstile secret은 Worker secret에만 둔다.
+- 상태를 바꾸는 요청은 `Origin`을 확인한다.
+- 로컬 개발에서 인증을 우회하지 않는다. 로그인 코드를 로컬 콘솔에 출력해 쓴다.
+- 가져오는 URL은 `http`/`https`, 80/443 포트만 허용한다. `fetch`와 같은 WHATWG URL 해석기로 정규화한 호스트를 검사해 IP 주소(`2130706433`, `0x7f.1`, `[::ffff:…]` 같은 표기 포함), `localhost`(`localhost.` 포함), 사용자 정보가 든 URL, 자기 도메인을 거부한다. `redirect: "manual"`로 직접 따라가며 매번 다시 검사한다.
+- 응답 크기 1MB는 **압축 해제 후** 크기를 스트리밍으로 세어 넘으면 중단한다. 10초 타임아웃은 본문 수신까지 포함한다. 페이지 제목 조회에도 적용한다.
+- Workers의 `fetch`로는 접속 IP를 고정할 수 없다. VM으로 옮기면 DNS 해석 결과의 사설 IP 차단을 추가해야 한다.
+- XML 외부 엔티티와 엔티티 확장을 끈다.
+- 보안 헤더를 붙인다. 정적 응답은 `_headers` 파일, API 응답은 코드에서 `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다. API에는 `Cache-Control: no-store`를 더한다.
+- 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
+- DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
+- Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
+- `last_error`와 로그에는 분류 코드만 남긴다. 예외 원문에는 토큰이 든 URL이 섞일 수 있다.
+- 피드 HTML은 저장할 때 텍스트로 바꾸고, 화면은 HTML로 렌더링하지 않는다. 링크는 `http`/`https`만 연다.
+- webhook URL은 암호화해 DB에만 두고, repo와 로그에 남기지 않는다.
+
+## 8. 품질과 배포
+
+- CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
+- 처음 작업은 issue 셋으로 나눈다. ① 뼈대와 CI ② `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron의 배포(Workers Builds 연결, `main` 외 브랜치 빌드 끄기 포함) ③ 배포된 것의 CPU 측정.
+- 첫 로그인 구현에서 `ctx.waitUntil()` 전달과 Resend 시험 발송을 확인한다.
+- `core/`는 Cloudflare 없이 테스트한다.
+- 화면은 [design-system.md](design-system.md)를 따르고, 작업에는 modern-web-guidance를 쓴다.
+- Cloudflare·Resend 계정과 secret은 Owner가 만들고 넣는다. 배포는 Cloudflare Workers Builds가 `main` 머지 때 한다(Owner가 repo를 연결한다). Python Workers 빌드와 D1 마이그레이션 적용이 여기서 되는지는 첫 구현에서 확인하고, 안 되면 Owner에게 다시 묻는다. **운영 자격 증명은 GitHub에 두지 않는다.**
+- CI workflow는 `pull_request` 트리거와 `contents: read` 권한만 쓴다. `pull_request_target`은 금지하고, Action은 commit SHA로 고정한다.
+- `uv.lock`과 npm lockfile을 커밋하고 CI는 잠긴 버전만 설치한다. Dependabot 보안 업데이트를 켠다(설정은 Owner).
+- 첫 구현에서 `.gitignore`에 `.dev.vars*`, `.env*`, `.wrangler/`를 넣는다.
+
+## 9. Owner 결정 기록
+
+issue #7의 코멘트에 있다.
+
+1. 가입하는 사용자 계정이 있는 서비스다. 로그인은 이메일 OTP로 직접 구현하고, 메일은 Resend 무료 플랜으로 보낸다.
+2. 저장한 URL도 Discord로 보낸다.
+3. 보관 기간은 90일/180일이다.
+4. 서비스 전체 피드 상한은 90개, 수집 주기는 30분이다.
+5. 피드를 삭제(구독 해지)하면 그 피드의 글도 목록에서 사라진다.
+6. 1차는 초대한 주소만 가입한다. 이후 공개를 염두에 둔다.
+7. 보유한 도메인을 사용한다. 도메인 이름은 설정값으로 두고 문서와 코드에 적지 않는다.
+8. 사용자 최대 10명, 사용자당 피드 20개·저장 URL 500개, 하루 구독 추가 30번, 각자 Discord webhook 등록.
+9. 색은 Slate Blue, 제목 글꼴은 IBM Plex Sans KR, 나머지는 SUIT. 화면과 메일은 한국어·영어를 지원한다.
+10. 1차에 "모두 읽음", 사이트 주소의 피드 자동 찾기, 피드 글 저장, 피드별 Discord 끄기, 피드별 필터를 넣는다.
+11. 로그인 화면에 문의처를 표시하지 않는다. 외부 무료 감시를 붙인다.
+12. CPU 확인 → Owner 2주 사용 → 1~2명 초대 → 나머지 초대 순으로 검증한다.
