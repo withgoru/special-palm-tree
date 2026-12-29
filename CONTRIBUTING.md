@@ -30,7 +30,9 @@ Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
 5. 반복되는 실수를 발견하면 `CLAUDE.md`에 반영하자고 Owner에게 제안한다.
 
 - `status:ready`는 Owner만 단다. 에이전트는 달지 않는다.
-- 고를 issue가 없거나 이전 루프의 PR이 아직 열려 있으면 Owner에게 알리고 멈춘다.
+- 고를 issue가 없거나 이전 루프의 PR이 아직 열려 있으면(연결된 issue가 `status:blocked`나 `status:needs-decision`인 PR은 제외) Owner에게 알리고 멈춘다.
+- 진행 중 Owner 결정이 필요해지면 `status:needs-decision`을 달고 질문한 뒤 멈춘다. 다른 issue로 넘어가지 않는다.
+- 멈춘 issue는 Owner가 대화에서 재개를 지시하면 라벨을 떼고 기존 PR에서 이어가며, 실패 횟수는 0부터 센다.
 
 ## 리뷰
 
