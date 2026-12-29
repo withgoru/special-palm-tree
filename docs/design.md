@@ -25,12 +25,14 @@
 | API, 수집, 전송 | FastAPI, Cloudflare Python Workers |
 | DB | Cloudflare D1 |
 | 주기 실행 | Cron Triggers (1분) |
-| 로그인 | Cloudflare Access |
+| 로그인 | 직접 구현 (이메일 OTP) |
+| 인증 메일 | Resend 무료 플랜 |
 
 Worker 하나가 정적 파일, `/api/*`, cron을 모두 담당하는 것을 목표로 한다. Python Worker에서 이 조합이 되는지는 첫 구현에서 확인하고, 안 되면 이 문서를 고친다.
 
 ```text
-브라우저 ─ Access ─ Worker(정적 화면, /api) ─ D1
+브라우저 ─ Worker(정적 화면, /api) ─ D1
+                 └─ Resend (로그인 코드)
 Cron(1분) ─ Worker(수집 → 저장 → 전송) ─ RSS 사이트, Discord webhook
 ```
 
@@ -55,22 +57,31 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `items` | `id`, `feed_id`(저장 URL은 null), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `read_at` |
 | `deliveries` | `item_id`(unique), `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at` |
 | `settings` | `key`, `value` (webhook 전송 중지 시각 등) |
+| `login_codes` | `id`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
+| `sessions` | `token_hash`(unique), `expires_at`, `created_at` |
 
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일의 해시. `(feed_id, dedupe_key)`는 unique다.
 - 저장 URL은 `dedupe_key`에 정규화한 URL을 넣고, `feed_id IS NULL`인 행에 대한 부분 unique 인덱스를 둔다. (SQLite unique는 NULL을 서로 다른 값으로 본다)
-- 피드를 삭제하면 그 피드의 글과 전송 대기도 삭제한다. (9절 확인 항목)
+- 피드를 삭제하면 그 피드의 글과 전송 대기도 삭제한다.
 - 저장 URL을 삭제하면 그 전송 대기도 삭제한다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
 ## 4. 동작
 
+### 로그인
+1. 메일 주소를 입력한다. 허용된 주소일 때만 6자리 코드를 만들어 Resend로 보낸다. 어떤 주소든 화면 안내는 같고, 발송은 응답 뒤에 처리해 응답 시간으로 구분되지 않게 한다.
+2. 코드는 10분 뒤 만료하고 한 번만 쓸 수 있다. 새 코드를 만들면 이전 코드는 폐기한다. 5번 틀리면 폐기한다.
+3. 성공하면 30일짜리 세션을 만든다. 로그아웃하면 세션을 지운다.
+
+발송 제한: 60초에 1번, 하루 10번, IP당 1시간에 3번. 누군가 메일 주소를 알면 하루 한도를 소진시켜 로그인을 막을 수 있다. 문제가 되면 CAPTCHA(Turnstile)를 추가한다.
+
 ### 피드 등록
 1. `pending`으로 저장하고 화면에 "처리 중입니다. 잠시 후 확인해주세요"를 보여준다.
-2. 다음 cron이 `pending` 피드를 먼저 수집한다.
+2. 다음 cron이 `next_fetch_at`이 지난 피드 중 `pending`을 먼저 수집한다.
 3. 최근 글을 최대 50개 저장한다. 50개를 넘는 글은 내용 없이 `dedupe_key`만 저장해 다음 수집에서 새 글로 판정되지 않게 한다.
 4. 최근 5개만 전송 대기에 넣고 한 메시지로 보낸다. 나머지는 Discord로 보내지 않는다.
 5. 성공하면 `initialized_at`을 기록한다. `initialized_at`이 없는 피드는 상태와 관계없이 이 첫 등록 규칙을 적용한다.
-6. 실패하면 `error`와 이유를 화면에 보여준다.
+6. 실패하면 `error`와 이유를 화면에 보여준다. 강제 종료돼 이유를 남기지 못한 `pending` 피드는, 다음 cron에서 `fail_count`가 3 이상이면 `error`로 바꾼다.
 
 "최근"은 `published_at` 순이며, 없으면 피드에 나온 순서를 따른다.
 
@@ -98,6 +109,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 | 메서드와 경로 | 설명 |
 |---|---|
+| `POST /api/auth/request`, `POST /api/auth/verify`, `POST /api/auth/logout` | 로그인 코드 요청, 확인, 로그아웃 |
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 피드 관리 |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
@@ -132,13 +144,17 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | 리다이렉트 | 최대 3회 |
 
 ### 보관
-- 읽은 피드 글은 90일, 안 읽은 피드 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
+- 저장한 날(`created_at`)을 기준으로 읽은 피드 글은 90일, 안 읽은 피드 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
 - 저장 URL은 지우기 전까지 보관한다.
+- 만료된 로그인 코드와 세션도 함께 지운다.
 - 보관 정리는 하루 한 번 별도 cron으로 나눠서 실행한다.
 
 ## 7. 보안
 
-- Access를 `workers.dev` 주소와 preview 주소 모두에 적용한다. API는 Access JWT를 검증하고, 없으면 거부한다.
+- `/api/auth/*`를 뺀 모든 API는 세션이 없으면 거부한다. 정적 화면에는 데이터를 넣지 않는다.
+- 세션 쿠키는 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
+- 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올린다.
+- 허용 메일 주소, Resend API 키, HMAC secret은 Worker secret에만 둔다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.
 - 로컬 개발용 인증 우회를 둔다면, 운영 설정에는 켤 수 있는 값을 두지 않고 `localhost` 요청에만 적용한다.
 - 가져오는 URL은 `http`/`https`, 80/443 포트만 허용하고, IP 주소 직접 입력과 `localhost`는 거부한다. 리다이렉트마다 다시 검사한다.
@@ -153,13 +169,13 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 첫 구현은 `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron만 배포해 구성 가능 여부와 CPU를 확인한다.
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면 작업에는 modern-web-guidance 스킬을 쓴다.
-- Cloudflare 계정, secret, Access 설정, 운영 배포는 Owner가 결정하고 실행한다.
+- Cloudflare·Resend 계정, secret, 운영 배포는 Owner가 결정하고 실행한다.
 
-## 9. Owner 확인 필요
+## 9. Owner 결정 기록
 
-아래는 제안이며, Owner가 작업 세션 대화에서 답하기 전까지 확정이 아니다.
+issue #7의 코멘트에 있다.
 
-1. 로그인은 Cloudflare Access를 쓴다.
+1. 로그인은 이메일 OTP로 직접 구현하고, 메일은 Resend 무료 플랜으로 보낸다.
 2. 저장한 URL도 Discord로 보낸다.
 3. 보관 기간은 90일/180일이다.
 4. 피드 수 상한은 90개, 수집 주기는 30분이다.
