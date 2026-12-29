@@ -42,7 +42,7 @@ Workers & Pages에서 Worker를 만들며 GitHub repo를 가져온다(Cloudflare
 
 ## `pylock.toml`
 
-`pywrangler`가 Worker 의존성을 고정하는 파일이다. `index.pyodide.org`에 접속할 수 있는 곳에서 만들어 커밋한다.
+`pywrangler`가 Worker 의존성을 고정하는 파일이다. `backend/pylock.toml`은 커밋해 둔다. Worker 의존성을 바꾸면 `index.pyodide.org`에 접속할 수 있는 곳에서 다시 만들어 커밋한다.
 
 ```bash
 cd backend && uv run pywrangler sync

@@ -48,8 +48,6 @@ jobs:
           done
           cat dev.log
           exit 1
-      - name: TEMPORARY print pylock.toml
-        run: uv run pywrangler sync && cat pylock.toml
       - name: Apply D1 migrations locally
         run: npx wrangler d1 migrations apply DB --local
 
