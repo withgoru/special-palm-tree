@@ -51,33 +51,43 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`), `etag`, `last_modified`, `next_fetch_at`, `fail_count`, `last_error` |
+| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error` |
 | `items` | `id`, `feed_id`(저장 URL은 null), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `read_at` |
 | `deliveries` | `item_id`(unique), `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at` |
+| `settings` | `key`, `value` (webhook 전송 중지 시각 등) |
 
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일의 해시. `(feed_id, dedupe_key)`는 unique다.
-- 저장 URL은 정규화한 URL이 unique다.
-- 피드를 삭제하면 그 피드의 글과 전송 대기도 삭제한다.
+- 저장 URL은 `dedupe_key`에 정규화한 URL을 넣고, `feed_id IS NULL`인 행에 대한 부분 unique 인덱스를 둔다. (SQLite unique는 NULL을 서로 다른 값으로 본다)
+- 피드를 삭제하면 그 피드의 글과 전송 대기도 삭제한다. (9절 확인 항목)
+- 저장 URL을 삭제하면 그 전송 대기도 삭제한다.
+- 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
 ## 4. 동작
 
 ### 피드 등록
 1. `pending`으로 저장하고 화면에 "처리 중입니다. 잠시 후 확인해주세요"를 보여준다.
 2. 다음 cron이 `pending` 피드를 먼저 수집한다.
-3. 최근 글을 최대 50개 저장한다.
-4. 최근 5개만 전송 대기에 넣는다. 나머지는 Discord로 보내지 않는다.
-5. 실패하면 `error`와 이유를 화면에 보여준다.
+3. 최근 글을 최대 50개 저장한다. 50개를 넘는 글은 내용 없이 `dedupe_key`만 저장해 다음 수집에서 새 글로 판정되지 않게 한다.
+4. 최근 5개만 전송 대기에 넣고 한 메시지로 보낸다. 나머지는 Discord로 보내지 않는다.
+5. 성공하면 `initialized_at`을 기록한다. `initialized_at`이 없는 피드는 상태와 관계없이 이 첫 등록 규칙을 적용한다.
+6. 실패하면 `error`와 이유를 화면에 보여준다.
+
+"최근"은 `published_at` 순이며, 없으면 피드에 나온 순서를 따른다.
 
 ### 주기 수집
+- cron은 **전송을 먼저** 하고 수집한다. 수집이 CPU 한도로 중단돼도 전송은 실행된다.
+- 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌린다. 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
 - cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
 - `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
-- 새 글만 저장하고 전송 대기에 넣는다.
-- 실패하면 간격을 두 배씩 늘려 최대 24시간. 10회 연속 실패하면 `error`로 표시한다.
+- 새 글만 저장하고 전송 대기에 넣는다. `items`와 `deliveries`는 한 `batch()`로 저장한다.
+- 실패하면 간격을 두 배씩 늘려 최대 24시간. 10회 연속 실패하면 `error`로 표시하고, 24시간 간격으로 계속 시도한다.
 
 ### 전송
-- cron 끝에서 대기 중인 글을 5개씩 한 메시지(embed)로 보낸다. 한 번에 최대 2개 메시지.
+- 대기 중인 글을 **피드별로** 묶어 최대 5개를 한 메시지(embed)로 보낸다. 저장 URL은 따로 묶는다. cron 한 번에 최대 2개 메시지.
+- 새 글은 수집한 다음 cron(약 1분 뒤)에 전송된다.
 - 제목 200자, 요약 300자로 자른다. `allowed_mentions`는 비운다.
-- `429`면 `retry_after` 뒤로 `next_attempt_at`을 미룬다. 최대 5회 시도 후 `failed`.
+- `429`면 `retry_after` 동안 webhook 전체의 전송을 멈춘다. 시도 횟수에 넣지 않는다.
+- 그 밖의 오류는 1, 2, 4, 8분 간격으로 최대 5회 시도한 뒤 `failed`.
 - 전송은 "최소 1회"라서, 드물게 중복될 수 있다.
 
 ### URL 저장
@@ -93,6 +103,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(저장 URL만) |
 
+목록은 `published_at`(없으면 `created_at`) 내림차순이다.
+
 ## 6. 제약 조건
 
 ### 플랫폼 (무료 플랜, 구현 전 공식 문서로 확인)
@@ -106,7 +118,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | Discord | 메시지당 embed 10개, 총 6000자, `429`의 `retry_after` |
 
 - CPU 10ms가 가장 큰 위험이다. 첫 배포에서 측정하고, 넘으면 cron당 피드 수를 줄인다. 그래도 넘으면 유료 전환을 Owner가 결정한다.
-- 쿼리 수를 줄이도록 쓰기는 묶어서 한다.
+- 쓰기는 `batch()`로 묶는다. D1은 쿼리당 바인딩 변수가 100개라 큰 다중 행 `INSERT`를 쓰지 않는다.
+- cron당 피드 수를 줄이면 피드 상한도 함께 줄어든다. (2개면 60개)
 
 ### 우리 기본값
 
@@ -121,11 +134,13 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 ### 보관
 - 읽은 피드 글은 90일, 안 읽은 피드 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
 - 저장 URL은 지우기 전까지 보관한다.
+- 보관 정리는 하루 한 번 별도 cron으로 나눠서 실행한다.
 
 ## 7. 보안
 
 - Access를 `workers.dev` 주소와 preview 주소 모두에 적용한다. API는 Access JWT를 검증하고, 없으면 거부한다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.
+- 로컬 개발용 인증 우회를 둔다면, 운영 설정에는 켤 수 있는 값을 두지 않고 `localhost` 요청에만 적용한다.
 - 가져오는 URL은 `http`/`https`, 80/443 포트만 허용하고, IP 주소 직접 입력과 `localhost`는 거부한다. 리다이렉트마다 다시 검사한다.
 - Workers의 `fetch`로는 접속 IP를 고정할 수 없다. VM으로 옮기면 DNS 해석 결과의 사설 IP 차단을 추가해야 한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
@@ -135,6 +150,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 ## 8. 품질과 배포
 
 - CI: `ruff`, `pytest`, `svelte-check`, 프런트엔드 빌드. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
+- 첫 구현은 `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron만 배포해 구성 가능 여부와 CPU를 확인한다.
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면 작업에는 modern-web-guidance 스킬을 쓴다.
 - Cloudflare 계정, secret, Access 설정, 운영 배포는 Owner가 결정하고 실행한다.
@@ -147,3 +163,4 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 2. 저장한 URL도 Discord로 보낸다.
 3. 보관 기간은 90일/180일이다.
 4. 피드 수 상한은 90개, 수집 주기는 30분이다.
+5. 피드를 삭제하면 그 피드의 글도 삭제한다.
