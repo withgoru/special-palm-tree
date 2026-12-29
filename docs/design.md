@@ -31,7 +31,7 @@
 | 인증 메일 | Resend 무료 플랜, Owner 보유 도메인으로 발신 |
 | 가입 남용 방지 | Cloudflare Turnstile |
 
-운영 주소는 Owner 도메인 하나만 연다. 방화벽은 80, 443만 열고, SSH는 Google의 IAP 터널로만 접속한다. uvicorn은 `127.0.0.1`에서만 듣는다.
+운영 주소는 Owner 도메인 하나만 연다. 방화벽은 80, 443만 열고, SSH는 Google의 IAP 대역에서만 허용한다(기본 네트워크의 `default-allow-ssh` 규칙은 지운다). uvicorn은 `127.0.0.1`에서만 듣는다.
 
 ```text
 브라우저 ─ Caddy(HTTPS, 정적 화면) ─ uvicorn(FastAPI, /api) ─ SQLite
@@ -92,7 +92,7 @@ docs/
 
 ## 4. 동작
 
-**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 하루 한 번 SQLite의 온라인 백업으로 사본을 만들어 Cloud Storage 버킷에 올리고 30일 뒤 지운다. VM의 서비스 계정에는 그 버킷에 객체를 만드는 권한만 준다. 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
+**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 하루 한 번 SQLite의 온라인 백업으로 사본을 만들어 비공개 Cloud Storage 버킷에 올린다. VM의 서비스 계정에는 그 버킷에 객체를 만드는 권한만 주므로, 30일 뒤 삭제는 버킷의 수명 주기 규칙으로 한다. 버킷의 soft delete는 꺼서 30일 넘게 남지 않게 한다. 디스크를 잃으면 마지막 백업 이후 최대 하루치 변경을 잃고, 그 사이에 삭제한 계정이 복구로 되살아날 수 있어 Owner가 다시 삭제한다. webhook 암호화 키를 포함한 secret은 Owner가 VM 밖에도 따로 보관한다(키를 잃으면 저장한 webhook을 풀 수 없다). 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
 
 **언어:** 화면 언어는 ① 이 브라우저에서 고른 값(`localStorage`) ② 로그인한 계정의 `users.locale` ③ 브라우저 언어 순으로 정한다. 로그인 때 고른 값이 있으면 `users.locale`을 그 값으로 갱신한다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
 
@@ -207,6 +207,7 @@ docs/
 | Discord | 메시지당 embed 10개, 총 6000자, `429`의 `retry_after` |
 
 - 누구나 `/api` 요청을 반복해 작은 VM을 느리게 만들 수 있다. Caddy와 uvicorn의 요청 크기·시간 제한을 두고, 남는 위험은 받아들인다.
+- SQLite는 외래 키 강제가 기본으로 꺼져 있다. **모든 연결에서 `PRAGMA foreign_keys = ON`을 켜고** 테스트로 확인한다. 삭제 규칙(계정 삭제 포함)이 여기에 달려 있다.
 - SQLite는 쓰기를 한 번에 하나만 한다. 트랜잭션 안에서 외부 요청을 하지 않고 `busy_timeout`을 둔다.
 - 서버가 1대라 VM이나 영역 장애, 재부팅 중에는 서비스가 멈춘다.
 
@@ -239,7 +240,7 @@ docs/
 - 로컬 개발에서 인증을 우회하지 않는다. 로그인 코드를 로컬 콘솔에 출력해 쓴다.
 - 가져오는 URL은 `http`/`https`, 80/443 포트만 허용한다. 해석한 호스트를 검사해 IP 주소(`2130706433`, `0x7f.1`, `[::ffff:…]` 같은 표기 포함), `localhost`(`localhost.` 포함), 사용자 정보가 든 URL, 자기 도메인을 거부한다. 리다이렉트는 직접 따라가며 매번 다시 검사한다.
 - 응답 크기 1MB는 **압축 해제 후** 크기를 스트리밍으로 세어 넘으면 중단한다. 10초 타임아웃은 본문 수신까지 포함한다. 페이지 제목 조회에도 적용한다.
-- **DNS 해석 결과를 검사한다.** 해석한 모든 주소가 공인 주소일 때만, 검사한 그 IP로 접속한다(TLS 이름 검증은 원래 호스트로). 루프백, 사설, 링크 로컬(`169.254.169.254` 메타데이터 서버 포함)은 거부한다. 작업 프로세스는 방화벽 규칙으로도 메타데이터 서버에 닿지 못하게 한다.
+- **DNS 해석 결과를 검사한다.** 해석한 모든 주소가 공인 주소일 때만, 검사한 그 IP로 접속한다(TLS 이름 검증은 원래 호스트로). 루프백, 사설, 링크 로컬(`169.254.169.254` 메타데이터 서버 포함)은 거부한다. API와 작업 프로세스 모두(둘 다 사용자가 준 URL을 가져온다) 방화벽 규칙으로도 메타데이터 서버의 HTTP(80, 443)에 닿지 못하게 한다. 같은 IP가 DNS도 맡으므로 53 포트는 막지 않는다. 버킷 토큰이 필요한 백업은 이 차단을 받지 않는 별도 계정의 작업으로 돌린다.
 - 서비스는 로그인 셸이 없는 전용 계정으로 돌고 systemd의 격리 옵션을 켠다. 보안 업데이트는 `unattended-upgrades`로 자동 적용하고 필요하면 새벽에 재부팅한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
 - 보안 헤더를 붙인다. 정적 응답은 Caddy가(화면 빌드가 만드는 스크립트 해시 포함), API 응답은 코드에서 `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다. API에는 `Cache-Control: no-store`를 더한다.
@@ -253,13 +254,13 @@ docs/
 ## 8. 품질과 배포
 
 - CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
-- 배포는 VM이 당겨 간다. systemd timer가 public repo의 `main`을 확인해, 새 커밋의 CI가 성공했으면 빌드하고 마이그레이션을 적용한 뒤 서비스를 다시 시작한다. 마이그레이션 전에 DB 사본을 만든다. 실패하면 이전 버전을 계속 돌린다. **Owner의 머지가 곧 배포 결정이고, 배포 키나 운영 자격 증명은 GitHub에 두지 않는다.**
-- 1GB 메모리에서 화면 빌드가 되는지는 첫 배포에서 확인한다.
+- 배포는 VM이 당겨 간다. systemd timer가 public repo의 `main`을 확인해, 새 커밋의 CI(`main` push에서 실행)가 성공했을 때만 빌드하고 마이그레이션을 적용한 뒤 서비스를 다시 시작한다. 결과가 없거나 실패면 배포하지 않는다. 빌드(npm 스크립트 포함)는 secret을 읽을 수 없는 비root 계정으로, 메모리 상한을 두고 돌려 서비스가 같이 죽지 않게 한다. 마이그레이션 전에 DB 사본을 만들고, 이 사본은 다음 배포 성공 후 지운다. 실패하면 이전 버전을 계속 돌리므로, 마이그레이션은 이전 코드와 호환되게 만든다. **Owner의 머지가 곧 배포 결정이고, 배포 키나 운영 자격 증명은 GitHub에 두지 않는다.**
+- 1GB 메모리에서 화면 빌드가 되는지는 첫 배포에서 확인하고, 안 되면 배포 방식을 Owner와 다시 정한다.
 - Python 의존성은 `uv.lock`, 화면 의존성은 npm lockfile로 고정한다.
 - `core/`는 실행 환경 없이 테스트한다.
 - 화면은 [design-system.md](design-system.md)를 따르고, 작업에는 modern-web-guidance를 쓴다.
 - Google Cloud·Cloudflare(Turnstile)·Resend 계정, VM, DNS, secret은 Owner가 만들고 넣는다.
-- CI workflow는 `pull_request` 트리거와 `contents: read` 권한만 쓴다. `pull_request_target`은 금지하고, Action은 commit SHA로 고정한다.
+- CI workflow는 `pull_request`와 `main`의 `push` 트리거, `contents: read` 권한만 쓴다. `pull_request_target`은 금지하고, Action은 commit SHA로 고정한다.
 - lockfile을 커밋하고 CI는 잠긴 버전만 설치한다. Dependabot 보안 업데이트를 켠다(설정은 Owner).
 - `.env*`는 커밋하지 않는다.
 
