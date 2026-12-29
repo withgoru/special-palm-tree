@@ -12,7 +12,7 @@ npx wrangler login
 npx wrangler d1 create special-palm-tree
 ```
 
-(대시보드의 D1 화면에서 같은 이름으로 만들어도 된다.) 출력된 `database_id`로 `backend/wrangler.jsonc`의 자리표시자(`00000000-…`)를 바꾸는 PR을 머지한다. `database_id`는 비밀값이 아니다. 바꾸기 전에는 배포와 원격 마이그레이션이 실패한다.
+(대시보드의 D1 화면에서 같은 이름으로 만들어도 된다.) 위치는 Asia-Pacific(`apac`)이며 만든 뒤에는 바꿀 수 없다. `database_id`는 `backend/wrangler.jsonc`에 반영되어 있다. 비밀값이 아니다. DB를 새로 만들면 이 값을 바꾸는 PR을 올린다.
 
 ### 2. Workers Builds 연결
 
