@@ -5,13 +5,19 @@
 ## 1. 원칙
 
 - **읽기 우선:** 장식보다 제목과 글 목록이 잘 보여야 한다.
-- **기본 컴포넌트 우선:** shadcn-svelte를 그대로 쓰고, 색과 간격 값만 바꾼다. 네이티브 HTML로 되는 것은 새로 만들지 않는다.
+- **기본 컴포넌트 우선:** shadcn-svelte를 그대로 쓰고, 색과 간격 값만 바꾼다. 네이티브 HTML로 되는 것은 새로 만들지 않는다. (테마와 아이콘에 필요한 수정은 예외)
 - **외부 요청 없음:** 웹 폰트, 외부 아이콘, CDN을 쓰지 않는다.
 - 참고: modern-web-guidance의 `dark-mode`, `color`, `forms`, `accessibility`, `navbar`.
 
 ## 2. 색
 
-밝은 화면과 어두운 화면은 OS 설정을 따른다(전환 버튼 없음). `<meta name="color-scheme" content="light dark">`와 `:root { color-scheme: light dark; }`를 둔다. shadcn-svelte의 CSS 변수에 아래 값을 넣는다.
+밝은 화면과 어두운 화면은 OS 설정을 따른다(전환 버튼 없음). shadcn-svelte는 `.dark` 클래스를 기준으로 하므로, Tailwind의 `dark` variant를 OS 설정 기준으로 다시 정의하고 어두운 값도 `@media (prefers-color-scheme: dark)`에 둔다.
+
+```css
+@custom-variant dark (@media (prefers-color-scheme: dark));
+```
+
+위험 버튼의 고정 `text-white`는 `text-destructive-foreground`로 바꾼다. `<meta name="color-scheme" content="light dark">`와 `:root { color-scheme: light dark; }`를 둔다. shadcn-svelte의 CSS 변수에 아래 값을 넣는다.
 
 | 용도 (shadcn 변수) | 밝음 | 어두움 | 배경 대비 |
 |---|---|---|---|
@@ -21,8 +27,15 @@
 | 강조 `--primary` | `#166534` | `#4ade80` | 7.1 / 10.7 |
 | 강조 위 글자 `--primary-foreground` | `#ffffff` | `#052e16` | 강조색 대비 7.1 / 8.6 |
 | 위험 `--destructive` | `#b91c1c` | `#f87171` | 6.5 / 6.7 |
+| 위험 위 글자 `--destructive-foreground` | `#ffffff` | `#450a0a` | 위험색 대비 6.5 / 5.8 |
 | 경고 | `#8a4b08` | `#fbbf24` | 6.8 / 11.1 |
 | 입력 테두리 `--input` | `#7a817a` | `#6b726b` | 4.0 / 3.8 |
+| 초점 `--ring` | `#166534` | `#4ade80` | 7.1 / 10.7 |
+| 옅은 면 `--muted`, `--accent`, `--secondary` | `#f1f3f1` | `#222722` | — |
+| 카드·팝업 `--card`, `--popover` | `#ffffff` | `#181c18` | — |
+| 구분선 `--border` | `#dde1dd` | `#2f352f` | 장식용 |
+
+`--card-foreground`, `--popover-foreground`, `--accent-foreground`, `--secondary-foreground`는 `--foreground`와 같고, `--muted-foreground`는 위 보조 글자 값이다. 보조 글자는 옅은 면 위에서도 6.3 / 6.6이다. 표에 없는 shadcn 기본 색 변수는 남기지 않는다.
 
 - 본문 글자는 4.5:1, 입력 테두리와 아이콘은 3:1 이상을 지킨다.
 - 색만으로 상태를 구분하지 않는다. 아이콘이나 글자를 함께 쓴다.
@@ -53,7 +66,8 @@
 | 상태 | Badge | 처리 중, 정상, 가져오지 못함, 멈춤 |
 | 확인 | Alert Dialog | 구독 해지, 삭제, 계정 삭제 |
 | 상단 띠 | Alert | Discord 연결 끊김 |
-| 짧은 알림 | Sonner(toast) | 저장 완료 등. 입력 오류는 toast가 아니라 입력창 아래에 쓴다 |
+| 짧은 알림 | Sonner(toast) | 저장 완료 등. 입력 오류는 toast가 아니라 입력창 아래에 쓴다. `mode-watcher` 의존을 빼고 `theme="system"` |
+| 불러오는 중 | Skeleton | |
 
 ### 글 항목
 
@@ -96,7 +110,7 @@ Iconoir를 `@iconify-json/iconoir`로 가져와 빌드에 포함한다(`unplugin
 
 ## 8. 접근성
 
-- 키보드만으로 모든 기능을 쓸 수 있어야 한다. 브라우저의 초점 표시를 없애지 않는다.
+- 키보드만으로 모든 기능을 쓸 수 있어야 한다. 초점 표시는 항상 보이고 3:1 이상이어야 한다(컴포넌트의 ring 사용, 색은 `--ring`).
 - `lang="ko"`, 화면마다 `<h1>` 하나, 본문 바로가기 링크.
 - `prefers-reduced-motion`이면 애니메이션을 끈다.
 
