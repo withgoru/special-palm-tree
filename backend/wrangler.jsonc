@@ -20,9 +20,8 @@
     {
       "binding": "DB",
       "database_name": "special-palm-tree",
-      // PLACEHOLDER: the Owner replaces this with the id of the created database
-      // (docs/operations.md). Local dev works with it; a real deploy does not.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Not a secret: the id alone gives no access (docs/operations.md).
+      "database_id": "49978c0f-0629-4a41-b42f-5bcb2469f1c5",
       "migrations_dir": "migrations"
     }
   ],
