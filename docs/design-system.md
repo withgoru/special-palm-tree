@@ -17,7 +17,7 @@
 @custom-variant dark (@media (prefers-color-scheme: dark));
 ```
 
-위험 버튼의 고정 `text-white`는 `text-destructive-foreground`로 바꾼다. `<meta name="color-scheme" content="light dark">`와 `:root { color-scheme: light dark; }`를 둔다. shadcn-svelte의 CSS 변수에 아래 값을 넣는다.
+위험 버튼과 Badge의 고정 `text-white`는 `text-destructive-foreground`로 바꾸고, `dark:bg-destructive/*`(반투명 배경)는 제거한다. `<meta name="color-scheme" content="light dark">`와 `:root { color-scheme: light dark; }`를 둔다. shadcn-svelte의 CSS 변수에 아래 값을 넣는다.
 
 | 용도 (shadcn 변수) | 밝음 | 어두움 | 배경 대비 |
 |---|---|---|---|
@@ -110,7 +110,7 @@ Iconoir를 `@iconify-json/iconoir`로 가져와 빌드에 포함한다(`unplugin
 
 ## 8. 접근성
 
-- 키보드만으로 모든 기능을 쓸 수 있어야 한다. 초점 표시는 항상 보이고 3:1 이상이어야 한다(컴포넌트의 ring 사용, 색은 `--ring`).
+- 키보드만으로 모든 기능을 쓸 수 있어야 한다. 초점 표시는 항상 보이고 3:1 이상이어야 한다(컴포넌트의 ring 사용, 색은 `--ring`. `ring-ring/50` 같은 투명도 없이 `ring-ring`).
 - `lang="ko"`, 화면마다 `<h1>` 하나, 본문 바로가기 링크.
 - `prefers-reduced-motion`이면 애니메이션을 끈다.
 
