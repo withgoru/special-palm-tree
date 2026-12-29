@@ -19,6 +19,19 @@
 
 `main`에는 PR로만 반영하며, force push와 삭제는 금지한다.
 
+## 작업 루프
+
+Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
+
+1. `status:ready`인 열린 issue 중 `priority:`가 가장 높은 것 **하나**를 고른다. 같으면 먼저 만든 것이다. `status:blocked`나 `status:needs-decision`이 있는 issue는 건너뛴다.
+2. 위 작업 흐름대로 PR을 만들고, CI(생긴 뒤)와 Advisor 리뷰를 통과할 때까지 고친다.
+3. `LGTM`이면 Owner에게 머지를 요청하고 멈춘다. 다음 issue로 넘어가지 않는다.
+4. 같은 PR에서 `Changes requested`가 **3번 연속** 나오면 issue에 `status:blocked`를 달고, 막힌 이유를 적고, Owner에게 알린 뒤 멈춘다.
+5. 반복되는 실수를 발견하면 `CLAUDE.md`에 반영하자고 Owner에게 제안한다.
+
+- `status:ready`는 Owner만 단다. 에이전트는 달지 않는다.
+- 고를 issue가 없거나 이전 루프의 PR이 아직 열려 있으면 Owner에게 알리고 멈춘다.
+
 ## 리뷰
 
 - 모든 에이전트가 같은 GitHub 계정을 쓰므로 Approve 대신 PR 코멘트로 남긴다.
@@ -47,7 +60,7 @@
 | `type:` | `feat` `fix` `docs` `chore` `refactor` `test` | issue마다 1개 필수 |
 | `priority:` | `high` `medium` `low` | issue마다 1개 필수 |
 | `platform:` | `backend` `frontend` `design` `ci/cd` `database` | 해당하는 것 모두, 없으면 생략 |
-| `status:` | `blocked` `needs-decision` | 필요할 때만 |
+| `status:` | `ready` `blocked` `needs-decision` | 필요할 때만 |
 
 ## 완료 기준
 
