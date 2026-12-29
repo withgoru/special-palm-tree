@@ -1,0 +1,6 @@
+# These scripts run on Debian 12's Python.
+extend = "../backend/pyproject.toml"
+target-version = "py311"
+
+[lint.per-file-ignores]
+"tests/**" = ["S101"]

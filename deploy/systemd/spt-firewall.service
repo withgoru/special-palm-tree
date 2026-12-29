@@ -1,0 +1,11 @@
+[Unit]
+Description=Block service accounts from the metadata server
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/spt/metadata.nft
+
+[Install]
+WantedBy=multi-user.target

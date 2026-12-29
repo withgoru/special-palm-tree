@@ -1,0 +1,12 @@
+[Unit]
+Description=Deploy main if its CI succeeded
+Requires=spt-firewall.service
+After=spt-firewall.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root, to switch releases. Repository code runs only in transient units as other users.
+ExecStart=/usr/bin/python3 -I /usr/local/lib/spt/deploy.py
+# Above the sum of the per-step limits, which stop the transient units.
+TimeoutStartSec=2h

@@ -1,0 +1,9 @@
+// Installed to /etc/apt/apt.conf.d/52spt-unattended-upgrades.
+Unattended-Upgrade::Origins-Pattern { "site=dl.cloudsmith.io"; };
+// Keep our Caddyfile; a changed packaged default must not hold back updates.
+Dpkg::Options { "--force-confold"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+// VM time is UTC: 19:00 is 04:00 in Korea.
+Unattended-Upgrade::Automatic-Reboot-Time "19:00";
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

@@ -1,0 +1,40 @@
+[Unit]
+Description=Periodic job (fetch, store, deliver)
+Requires=spt-firewall.service
+After=spt-firewall.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/spt/current/backend/.venv
+
+[Service]
+Type=oneshot
+User=spt-app
+WorkingDirectory=/opt/spt/current/backend
+EnvironmentFile=/etc/spt/app.env
+EnvironmentFile=/etc/spt/secrets.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/spt/current/backend/.venv/bin/python src/job.py
+# A slow DNS lookup leaves a thread behind that keeps the process and its lock.
+TimeoutStartSec=90
+UMask=0007
+ReadWritePaths=/var/lib/spt
+MemoryMax=300M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
