@@ -60,10 +60,11 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `created_at` |
-| `invites` | `email`(unique, 소문자 정규화), `created_at` |
+| `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
+| `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
-| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error` |
+| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
 | `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique |
 | `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at` |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
@@ -73,7 +74,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
-- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook을 지운다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다.
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다.
+- 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
 ## 4. 동작
@@ -81,7 +83,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 ### 가입과 로그인
 가입과 로그인은 같은 화면이다. 코드를 확인했을 때 계정이 없으면 만든다.
 
-**가입 방식:** 설정값 `SIGNUP_MODE`가 `invite`(1차)면 `invites`에 있거나 이미 가입한 주소에만 코드를 보낸다. 초대되지 않은 주소도 응답과 안내는 같다. Owner가 `invites`에 주소를 직접 넣는다(관리자 화면 없음). 초대를 지워도 이미 만든 계정은 남으며, 막으려면 계정을 삭제한다. `open`으로 바꾸면 누구나 가입한다.
+**가입 방식:** 설정값 `SIGNUP_MODE`가 `invite`(1차)면 `invites`에 있거나 이미 가입한 주소에만 코드를 보낸다. 초대되지 않은 주소도 응답과 안내는 같다. Owner가 `invites`에 주소를 직접 넣는다(관리자 화면 없음). 초대를 지워도 이미 만든 계정은 남으며, 막으려면 계정을 삭제한다. `open`으로 바꾸면 누구나 가입한다. 값이 없거나 모르는 값이면 `invite`로 동작한다. `invite` 모드에서는 `verify`가 계정을 만들 때도 초대를 다시 확인하며(조건부 `INSERT`에 포함), 초대가 없으면 다른 실패와 같이 응답한다.
 
 **공개 전 점검:** `open`으로 바꾸기 전에 발송 한도, 가입 상한, 피드 상한, 개인정보 안내, 관리 수단(차단·삭제)을 다시 정하고 advisor 보안 리뷰를 받는다.
 
@@ -92,7 +94,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 3. 성공하면 30일짜리 세션을 만든다. 로그아웃하면 세션을 지운다.
 4. 가입 상한은 조건부 `INSERT` 하나로 지켜 동시 가입에도 넘지 않는다. 상한(10명)에 도달하면 새 계정을 만들지 않고 가입 마감을 안내한다. 이 안내는 코드를 확인한 사람에게만 보인다.
 
-발송 제한: 메일 주소당 60초에 1번, 24시간에 5번. IP(IPv6는 `/64`)당 1시간에 3번. 전체 24시간에 50번이며, 그중 20번은 기존 사용자 몫으로 남긴다(응답은 똑같다). 제한 검사와 코드 생성은 원자적으로 한다. 전체 한도를 소진시켜 로그인을 막는 공격은 Turnstile로 줄인다.
+발송 제한: 메일 주소당 60초에 1번, 24시간에 5번. IP(IPv6는 `/64`)당 1시간에 3번. 전체 24시간에 50번(메일을 보내지 않는 요청은 IP 한도에만 센다)이며, 그중 20번은 기존 사용자 몫으로 남긴다(응답은 똑같다). 제한 검사와 코드 생성은 원자적으로 한다. 전체 한도를 소진시켜 로그인을 막는 공격은 Turnstile로 줄인다.
 
 ### 복구
 - 메일 계정을 잃은 사용자는 1차에서 복구 기능이 없다. Owner는 D1에 세션 해시를 직접 넣어 자기 계정에 들어갈 수 있다.
@@ -185,7 +187,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 |---|---|
 | 피드 수 | 서비스 전체 90개, 사용자당 20개 |
 | 사용자 수 | 최대 10명 |
-| 저장 URL | 사용자당 500개, 시간당 30개 |
+| 저장 URL | 사용자당 500개, 시간당 30개(시간당 값은 제안) |
 | 수집 주기 | 30분 |
 | 요청 타임아웃 | 10초 |
 | 응답 크기 | 최대 1MB (첫 배포 측정 후 조정) |
