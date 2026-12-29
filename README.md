@@ -7,8 +7,10 @@
 필요한 것: [uv](https://docs.astral.sh/uv/), Node.js 22.19 이상.
 
 ```bash
-(cd frontend && npm ci && npm run build)
-cd backend && npm ci && uv run pywrangler dev
+cd backend && uv sync --locked
+uv run python src/migrate.py   # SQLite: backend/data/app.db
+uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 8000   # API
+uv run python src/job.py       # 주기 작업 한 번
 ```
 
 ```bash

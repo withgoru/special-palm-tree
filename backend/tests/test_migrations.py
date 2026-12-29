@@ -1,4 +1,4 @@
-"""Applies every migration to an empty SQLite database, foreign keys on as in D1."""
+"""Applies every migration to an empty SQLite database and checks the schema."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
+from adapters.db import connect, migrate
+
 MIGRATIONS = sorted((Path(__file__).parent.parent / "migrations").glob("*.sql"))
 
 
 @pytest.fixture
-def db() -> Iterator[sqlite3.Connection]:
-    con = sqlite3.connect(":memory:", isolation_level=None)
-    con.execute("PRAGMA foreign_keys = ON")
-    for path in MIGRATIONS:
-        con.executescript(path.read_text(encoding="utf-8"))
+def db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    con = connect(tmp_path / "app.db")
+    migrate(con)
     con.executescript(
         """
         INSERT INTO users (id, email) VALUES (1, 'a@example.com'), (2, 'b@example.com');

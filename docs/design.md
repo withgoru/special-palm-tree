@@ -43,7 +43,7 @@ systemd timer(1분) ─ 작업 프로세스(수집 → 저장 → 전송) ─ RS
 
 비용: VM과 디스크 30GB(표준)는 Compute Engine 무료 혜택 범위로 두고, 외부 IPv4(월 약 $4로 추정)는 Owner의 Google Cloud 월 크레딧($10)으로 낸다. 크레딧이 Compute Engine에 적용되는지와 만료 조건은 Owner가 확인한다. 예산 알림을 건다.
 
-**전환 전 상태:** 지금 `main`의 코드는 Cloudflare Workers용이고 Cloudflare에 배포되어 있다(issue #13, #14). 새 서버가 동작하는 것을 확인한 뒤 Cloudflare의 repo 연결을 끊는다. 절차는 구현하면서 [operations.md](operations.md)를 바꿔 적는다.
+**전환 중 상태:** `main`의 코드는 uvicorn과 SQLite용이고 VM 배포는 아직 없다(issue #38). Cloudflare에는 이전 Workers 코드가 배포되어 있다(issue #13, #14). 새 서버가 동작하는 것을 확인한 뒤 Cloudflare의 repo 연결을 끊는다. 절차는 구현하면서 [operations.md](operations.md)를 바꿔 적는다.
 
 ### 코드 구조
 

@@ -1,7 +1,3 @@
-import asyncio
-from pathlib import Path
-
-from adapters.collect import SITE_CRON, discover
 from core.discovery import find_feed_links
 from core.fetch import MAX_BYTES
 
@@ -45,19 +41,3 @@ def test_size_cap() -> None:
 
 def test_broken_input() -> None:
     assert find_feed_links(b"\xff<head><![x<link <" + RSS) in ([], ["/feed"])
-
-
-def test_discover_reports_counts_only() -> None:
-    async def fetch(url: str) -> bytes:
-        return RSS
-
-    assert (
-        asyncio.run(discover("https://example.com/", fetch))
-        == f"site status=ok bytes={len(RSS)} feeds=1"
-    )
-
-
-def test_site_cron_is_configured() -> None:
-    config = Path(__file__).parents[1] / "wrangler.jsonc"
-
-    assert f'"{SITE_CRON}"' in config.read_text()
