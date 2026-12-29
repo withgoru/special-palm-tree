@@ -1,6 +1,6 @@
 # special-palm-tree
 
-문서: [docs/](docs/) · 개발 원칙: [CONTRIBUTING.md](CONTRIBUTING.md) · 운영: [docs/operations.md](docs/operations.md)
+문서: [docs/](docs/) · 개발 원칙: [CONTRIBUTING.md](CONTRIBUTING.md) · 운영: [docs/operations.md](docs/operations.md) · VM 배포 파일: [deploy/](deploy/)
 
 ## 로컬 실행
 

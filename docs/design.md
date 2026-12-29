@@ -43,7 +43,7 @@ systemd timer(1분) ─ 작업 프로세스(수집 → 저장 → 전송) ─ RS
 
 비용: VM과 디스크 30GB(표준)는 Compute Engine 무료 혜택 범위로 두고, 외부 IPv4(월 약 $4로 추정)는 Owner의 Google Cloud 월 크레딧($10)으로 낸다. 크레딧이 Compute Engine에 적용되는지와 만료 조건은 Owner가 확인한다. 예산 알림을 건다.
 
-**전환 중 상태:** `main`의 코드는 uvicorn과 SQLite용이고 VM 배포는 아직 없다(issue #38). Cloudflare에는 이전 Workers 코드가 배포되어 있다(issue #13, #14). 새 서버가 동작하는 것을 확인한 뒤 Cloudflare의 repo 연결을 끊는다. 절차는 구현하면서 [operations.md](operations.md)를 바꿔 적는다.
+**전환 중 상태:** VM 배포 파일은 `deploy/`에 있고 절차는 [operations.md](operations.md)다. Cloudflare에는 이전 Workers 코드가 배포되어 있다(issue #13, #14). 새 서버가 동작하는 것을 확인한 뒤 Cloudflare의 repo 연결을 끊는다.
 
 ### 코드 구조
 
@@ -243,7 +243,7 @@ docs/
 - **DNS 해석 결과를 검사한다.** 해석한 모든 주소가 공인 주소일 때만, 검사한 그 IP로 접속한다(TLS 이름 검증은 원래 호스트로). 루프백, 사설, 링크 로컬(`169.254.169.254` 메타데이터 서버 포함)은 거부한다. API와 작업 프로세스 모두(둘 다 사용자가 준 URL을 가져온다) 방화벽 규칙으로도 메타데이터 서버의 HTTP(80, 443)에 닿지 못하게 한다. 같은 IP가 DNS도 맡으므로 53 포트는 막지 않는다. 버킷 토큰이 필요한 백업은 이 차단을 받지 않는 별도 계정의 작업으로 돌린다.
 - 서비스는 로그인 셸이 없는 전용 계정으로 돌고 systemd의 격리 옵션을 켠다. 보안 업데이트는 `unattended-upgrades`로 자동 적용하고 필요하면 새벽에 재부팅한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
-- 보안 헤더를 붙인다. 정적 응답은 Caddy가(화면 빌드가 만드는 스크립트 해시 포함), API 응답은 코드에서 `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다. API에는 `Cache-Control: no-store`를 더한다.
+- 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
 - 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
 - DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
 - Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
@@ -254,7 +254,7 @@ docs/
 ## 8. 품질과 배포
 
 - CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
-- 배포는 VM이 당겨 간다. systemd timer가 public repo의 `main`을 확인해, 새 커밋의 CI(`main` push에서 실행)가 성공했을 때만 빌드하고 마이그레이션을 적용한 뒤 서비스를 다시 시작한다. 결과가 없거나 실패면 배포하지 않는다. 빌드(npm 스크립트 포함)는 secret을 읽을 수 없는 비root 계정으로, 메모리 상한을 두고 돌려 서비스가 같이 죽지 않게 한다. 마이그레이션 전에 DB 사본을 만들고, 이 사본은 다음 배포 성공 후 지운다. 실패하면 이전 버전을 계속 돌리므로, 마이그레이션은 이전 코드와 호환되게 만든다. **Owner의 머지가 곧 배포 결정이고, 배포 키나 운영 자격 증명은 GitHub에 두지 않는다.**
+- 배포는 VM이 당겨 간다. systemd timer가 public repo의 `main`을 확인해, 새 커밋의 CI(`main` push에서 실행, GitHub Actions의 `backend`·`frontend` 검사)가 성공했을 때만 빌드하고 마이그레이션을 적용한 뒤 서비스를 다시 시작한다. 결과가 없거나 실패면 배포하지 않는다. 빌드(npm 스크립트 포함)는 secret을 읽을 수 없는 비root 계정으로, 메모리 상한을 두고 돌려 서비스가 같이 죽지 않게 한다. 마이그레이션 전에 DB 사본을 만들고, 이 사본은 다음 배포 성공 후 지운다. 실패하면 이전 버전을 계속 돌리므로, 마이그레이션은 이전 코드와 호환되게 만든다. **Owner의 머지가 곧 배포 결정이고, 배포 키나 운영 자격 증명은 GitHub에 두지 않는다.**
 - 1GB 메모리에서 화면 빌드가 되는지는 첫 배포에서 확인하고, 안 되면 배포 방식을 Owner와 다시 정한다.
 - Python 의존성은 `uv.lock`, 화면 의존성은 npm lockfile로 고정한다.
 - `core/`는 실행 환경 없이 테스트한다.

@@ -1,0 +1,6 @@
+{
+	"include": ["lib", "tests"],
+	"extraPaths": ["lib"],
+	"pythonVersion": "3.11",
+	"typeCheckingMode": "strict"
+}

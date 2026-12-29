@@ -1,10 +1,196 @@
 # 운영
 
-> 배포 절차는 아직 옛 Cloudflare 것이다. `e2-micro` 배포 절차([design.md](design.md) 2·8절)는 issue #38에서 쓴다.
+서비스는 Google Compute Engine `e2-micro` VM 1대에서 돈다([design.md](design.md) 2·4·8절). 설치 파일은 [deploy/](../deploy/)다.
+
+> **확인 안 됨:** 아래 절차는 실제 VM, Google Cloud, Cloudflare 계정에서 실행해 보지 않았다. 다르면 issue #38에 적고 이 문서를 고친다.
+
+`PROJECT_ID`, `BUCKET`, `DOMAIN`은 Owner의 값으로 바꿔 넣는다. 도메인과 비밀값은 repo에 적지 않는다.
+
+## 첫 배포 (Owner)
+
+1~5단계는 [Cloud Shell](https://shell.cloud.google.com/)에서 실행한다.
+
+### 1. 프로젝트
+
+이 서비스만 쓰는 **전용 프로젝트**를 만든다. 아래 방화벽 규칙 삭제는 같은 네트워크의 다른 VM에도 영향을 준다.
+
+```bash
+gcloud config set project PROJECT_ID
+gcloud services enable compute.googleapis.com storage.googleapis.com iap.googleapis.com
+gcloud iam service-accounts create spt-vm
+```
+
+서비스 계정에는 프로젝트 역할을 주지 않는다.
+
+### 2. 백업 버킷
+
+```bash
+gcloud storage buckets create gs://BUCKET --location=us-west1 \
+  --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0
+echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":29}}]}' > lifecycle.json
+gcloud storage buckets update gs://BUCKET --lifecycle-file=lifecycle.json
+gcloud storage buckets add-iam-policy-binding gs://BUCKET \
+  --member=serviceAccount:spt-vm@PROJECT_ID.iam.gserviceaccount.com \
+  --role=roles/storage.objectCreator
+```
+
+VM은 객체를 만들 수만 있고 읽거나 지우지 못한다. 수명 주기 삭제는 최대 하루쯤 늦을 수 있어 29일로 둔다.
+
+### 3. 방화벽
+
+```bash
+gcloud compute firewall-rules create allow-web --allow=tcp:80,tcp:443 --target-tags=web
+gcloud compute firewall-rules create allow-iap-ssh --allow=tcp:22 \
+  --source-ranges=35.235.240.0/20 --target-tags=web
+gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp
+gcloud compute firewall-rules list
+```
+
+목록에서 `0.0.0.0/0`에 22번을 여는 규칙이 없어야 한다.
+
+### 4. VM
+
+```bash
+gcloud compute addresses create spt-ip --region=us-west1
+gcloud compute instances create spt --zone=us-west1-b --machine-type=e2-micro \
+  --image-family=debian-12 --image-project=debian-cloud \
+  --boot-disk-size=30GB --boot-disk-type=pd-standard \
+  --address=spt-ip --tags=web \
+  --service-account=spt-vm@PROJECT_ID.iam.gserviceaccount.com \
+  --scopes=https://www.googleapis.com/auth/devstorage.read_write
+gcloud compute addresses describe spt-ip --region=us-west1 --format='value(address)'
+```
+
+`e2-micro`, `us-west1`, 표준 디스크 30GB를 바꾸면 무료 범위를 벗어난다. 외부 IPv4는 과금되며 크레딧으로 낸다.
+
+### 5. 예산 알림
+
+콘솔의 결제 → 예산 및 알림에서 월 예산(예: 10달러)을 만들고 50%, 90%, 100% 알림을 켠다. 크레딧을 뺀 사용액을 보려면 예산의 "크레딧" 항목 선택을 끈다. 결제 화면에서 크레딧의 만료일과 Compute Engine 적용 여부도 확인한다. 예산 알림은 과금을 멈추지 않는다.
+
+### 6. DNS
+
+DNS 관리 화면에서 `DOMAIN`의 `A` 레코드를 4단계의 IP로 둔다. `AAAA` 레코드는 두지 않는다. Cloudflare DNS를 쓰면 프록시를 **끈다**("DNS only").
+
+### 7. 설치
+
+```bash
+gcloud compute ssh spt --zone=us-west1-b --tunnel-through-iap
+```
+
+VM 안에서:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+sudo git clone https://github.com/withgoru/special-palm-tree.git /root/spt-src
+sudo bash /root/spt-src/deploy/install.sh   # 설정 파일을 만들고 멈춘다
+sudo nano /etc/spt/app.env                  # SERVICE_DOMAIN=DOMAIN
+sudo nano /etc/spt/backup.env               # BACKUP_BUCKET=BUCKET
+sudo bash /root/spt-src/deploy/install.sh   # 설치
+```
+
+설치 스크립트는 root로 돈다. 실행 전에 내용을 확인한다. 다시 실행해도 된다.
+
+### 8. 확인
+
+첫 배포는 5분 안에 시작하고, 작은 VM이라 오래 걸릴 수 있다.
+
+| 확인 | 명령 (VM) | 기대 결과 |
+|---|---|---|
+| 배포 | `journalctl -u spt-deploy -e` | `deploy status=ok sha=…` |
+| HTTPS | `curl https://DOMAIN/api/ping` | `{"status":"ok"}`. 브라우저에서 화면이 뜨고 콘솔에 CSP 오류가 없다 |
+| 주기 작업 | `journalctl -u spt-job -e` | `feed status=ok …` |
+| 메타데이터 차단 | `sudo -u spt-app curl -m 5 http://169.254.169.254/` (`spt-build`도) | 연결 실패 |
+| 백업 | `sudo systemctl start spt-backup && journalctl -u spt-backup -e` | `backup status=ok object=…` |
+| 버킷 (Cloud Shell) | `gcloud storage ls gs://BUCKET` | 위 객체가 있다 |
+| 타이머 | `systemctl list-timers 'spt-*'` | job, deploy, backup |
+| 메모리 | `sudo journalctl -k \| grep -i 'out of memory'` | 없음 |
+
+빌드가 메모리 부족이나 시간 초과(명령당 15분)로 실패하면 issue #38에 적는다. 배포 방식은 Owner가 다시 정한다.
+
+### 9. Cloudflare 정리
+
+8단계가 모두 통과한 뒤에 한다.
+
+1. Cloudflare 대시보드 → Workers & Pages → `special-palm-tree` → Settings → Build에서 Git repository 연결을 끊는다(Disconnect). GitHub의 Cloudflare App에서도 이 repo를 뺀다.
+2. 선택: Worker와 D1 데이터베이스 `special-palm-tree`를 삭제한다. 필요한 데이터가 없는지 먼저 확인한다. Turnstile은 지우지 않는다.
+
+## 배포 동작
+
+- `spt-deploy.timer`가 5분마다 `main`을 확인한다. GitHub Actions의 `backend`, `frontend` 검사가 모두 성공한 커밋만 배포한다. 다른 앱의 검사는 보지 않는다. CI의 job 이름을 바꾸면 `deploy.py`의 `REQUIRED_CHECKS`도 바꾸고 다시 설치한다.
+- 빌드(`spt-build`, 메모리 상한) → DB 사본 → 마이그레이션 → 전환 → `/api/ping` 확인 순서다. 실패하면 이전 버전을 계속 돌린다.
+- 같은 커밋이 3번 실패하면 `main`이 바뀔 때까지 건너뛴다. 원인을 고친 뒤 다시 시도하려면 아래 `retry`를 쓴다.
+- DB 사본(`/var/lib/spt-predeploy/`)은 다음 배포 성공 때 지우고, 그렇지 않아도 30일 안에 지운다. **타이머를 끄면 30일 삭제도 멈추므로**, 오래 끌 때는 이 폴더를 직접 비운다.
+
+```bash
+sudo python3 -I /usr/local/lib/spt/deploy.py retry      # 실패하거나 되돌린 커밋을 다시 배포
+sudo systemctl start spt-deploy                          # 지금 배포 확인
+sudo systemctl disable --now spt-deploy.timer            # 자동 배포 중지
+```
+
+## 롤백
+
+```bash
+sudo python3 -I /usr/local/lib/spt/deploy.py rollback
+```
+
+바로 전 버전으로 한 번만 되돌린다. `main`에 새 커밋이 생길 때까지 되돌린 커밋을 다시 배포하지 않는다. DB는 되돌리지 않는다(마이그레이션 규칙상 이전 코드도 동작해야 한다). 문제가 된 변경은 `main`에서 되돌리는 PR을 올린다.
+
+## `deploy/` 변경 반영
+
+`deploy/`의 파일(설치 스크립트, unit, Caddyfile, 배포·백업 코드)은 **자동으로 반영되지 않는다.** `main`의 코드가 root 권한을 얻지 못하게 하기 위해서다. 바뀐 내용을 확인한 뒤 다시 설치한다.
+
+```bash
+sudo git -C /root/spt-src pull
+sudo git -C /root/spt-src log -p ORIG_HEAD..HEAD -- deploy
+sudo bash /root/spt-src/deploy/install.sh
+```
+
+Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 업데이트되지 않는다. 보안 릴리스가 나오면 값을 바꾸는 PR을 올리고 위처럼 다시 설치한다. Python 패치 버전도 자동으로 오르지 않는다. Debian과 Caddy 패키지는 `unattended-upgrades`가 올리고 필요하면 04:00(KST)에 재부팅한다.
+
+## 복구
+
+VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
+
+1. Cloud Shell:
+
+   ```bash
+   gcloud storage ls gs://BUCKET
+   gcloud storage cp gs://BUCKET/app-시각.db.gz .
+   gcloud compute scp app-시각.db.gz spt:~ --zone=us-west1-b --tunnel-through-iap
+   ```
+
+2. VM: 서비스를 멈추고, 지금 DB가 읽히면 삭제한 계정 목록을 **복구 전에** 내보낸다.
+
+   ```bash
+   sudo systemctl stop spt-deploy.timer spt-job.timer spt-backup.timer spt-deploy spt-job spt-api
+   sudo -u spt-app sqlite3 /var/lib/spt/app.db "SELECT 'INSERT OR IGNORE INTO deleted_accounts VALUES(' || user_id || ',' || deleted_at || ');' FROM deleted_accounts" > deleted.sql
+   ```
+
+3. 바꿔 넣고 마이그레이션을 적용한다.
+
+   ```bash
+   gunzip app-시각.db.gz
+   sudo rm -f /var/lib/spt/app.db /var/lib/spt/app.db-wal /var/lib/spt/app.db-shm
+   sudo install -m 0660 -o spt-app -g spt-db app-시각.db /var/lib/spt/app.db
+   sudo -u spt-app env DATABASE_PATH=/var/lib/spt/app.db /opt/spt/current/backend/.venv/bin/python -B /opt/spt/current/backend/src/migrate.py
+   ```
+
+4. 삭제했던 계정을 다시 삭제하고 서비스를 시작한다. `deleted.sql`을 만들지 못했으면(디스크 손실) 백업 뒤에 삭제한 계정을 직접 지운다.
+
+   ```bash
+   { echo 'PRAGMA foreign_keys = ON;'; cat deleted.sql
+     echo 'DELETE FROM invites WHERE email IN (SELECT email FROM users WHERE id IN (SELECT user_id FROM deleted_accounts));'
+     echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
+   } | sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db
+   rm app-시각.db deleted.sql
+   sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
+   ```
+
+VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. 지금 코드는 비밀값을 쓰지 않는다.
 
 ## 로컬 실행
 
-`backend/`에서 [README](../README.md)의 명령을 쓴다. 설정은 환경 변수다(비밀값 없음).
+`backend/`에서 [README](../README.md)의 명령을 쓴다. 설정은 환경 변수다(비밀값 없음). VM에서는 `/etc/spt/app.env`에 둔다.
 
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
@@ -26,72 +212,3 @@
 - 마이그레이션은 새 코드 배포보다 먼저 적용되고, 배포가 실패하면 옛 코드가 새 스키마에서 계속 돈다. 옛 코드와 호환되게 만들고, 컬럼·표 삭제나 이름 변경은 코드에서 쓰지 않게 한 뒤 다음 PR에서 한다.
 - 외래 키를 켠 채 적용한다. 부모 표(`users`, `feeds`, `items`)를 새로 만들어 바꾸는 방식은 `DROP TABLE`이 `ON DELETE CASCADE`를 실행해 자식 행이 지워질 수 있다(`PRAGMA defer_foreign_keys`로도 막지 못한다). 이런 변경은 Owner에게 먼저 묻는다.
 - PR 전에 `uv run pytest`(빈 DB에 전부 적용, 제약 확인)와 `uv run python src/migrate.py`를 통과시킨다. 둘 다 빈 DB 기준이므로, 기존 행을 바꾸는 마이그레이션은 데이터를 넣고 확인하는 테스트를 더한다.
-
-## 옛 Cloudflare 배포 (폐기 예정)
-
-> **옛 절차다.** `main`에는 Workers 코드와 `wrangler.jsonc`가 없어 아래 명령은 동작하지 않는다. Cloudflare의 repo 연결을 끊을 때까지 참고로만 남긴다(issue #38). 연결이 남아 있으면 `main`에 머지할 때 Cloudflare 빌드가 실패하고, 이미 배포된 Worker가 그대로 돈다.
-
-### 첫 배포 (Owner)
-
-> **확인 안 됨:** 아래 Cloudflare 화면 이름, 빌드 이미지의 도구, 명령은 실제 계정에서 실행해 보지 않았다. 다르면 issue #13에 적고 이 문서를 고친다.
-
-#### 1. D1 생성
-
-```bash
-cd backend && npm ci
-npx wrangler login
-npx wrangler d1 create special-palm-tree --location apac
-```
-
-(대시보드의 D1 화면에서 같은 이름으로 만들어도 된다.) 위치는 Asia-Pacific(`apac`)이며 만든 뒤에는 바꿀 수 없다. `database_id`는 `backend/wrangler.jsonc`에 반영되어 있다. 비밀값이 아니다. DB를 새로 만들면 이 값을 바꾸는 PR을 올린다.
-
-#### 2. Workers Builds 연결
-
-Workers & Pages에서 Worker를 만들며 GitHub repo를 가져온다(Cloudflare GitHub App은 이 repo에만 허용).
-
-| 항목 | 값 |
-|---|---|
-| Worker 이름 | `special-palm-tree` (`wrangler.jsonc`의 `name`과 같아야 한다) |
-| Production branch | `main` |
-| Root directory | `backend` |
-| Build command | `(cd ../frontend && npm ci && npm run build) && npm ci` |
-| Deploy command | `npx wrangler d1 migrations apply DB --remote && uv run pywrangler deploy` |
-| 빌드 변수 | `NODE_VERSION` = `22` |
-| Non-production branch builds | **끈다** (Settings → Build → Branch control) |
-
-- 빌드 API 토큰은 Cloudflare 안에만 둔다. GitHub에는 어떤 키도 넣지 않는다. 토큰에 D1 편집 권한이 없어 마이그레이션이 실패하면 권한을 더한다.
-- 빌드 환경에 `uv`가 없으면 Build command 끝에 `&& pip install uv`를 더한다.
-- Python 3.14를 쓰지 못하거나 `pywrangler` 또는 마이그레이션이 실패하면 결과를 issue #13에 적는다. 다른 배포 방식은 Owner가 결정한다.
-
-#### 3. 확인
-
-- `main` 머지 뒤 빌드가 자동으로 돈다.
-- 운영 주소의 `/`는 화면, `/api/ping`은 `{"status":"ok"}`다.
-- 30분 안에 Workers Logs에 `feed status=ok bytes=… items=…`와 `site status=ok bytes=… feeds=…`가 남는다. 수집할 피드와 페이지는 `wrangler.jsonc`의 `FEED_URL`, `SITE_URL`이다(대시보드에서 바꾼 값은 다음 배포가 덮어쓴다).
-- `main`이 아닌 브랜치를 push해도 빌드가 생기지 않는다.
-- 결과(Python 빌드, D1 마이그레이션 성공 여부)를 issue #13에 기록한다.
-
-### CPU 시간 확인 (issue #14, Owner)
-
-> **확인 안 됨:** 아래 Cloudflare 대시보드의 화면·항목 이름은 실제 계정에서 확인하지 않았다. 다르면 issue #14에 적고 이 문서를 고친다.
-
-작업 셋은 호출이 나뉘어 있어 호출별 CPU 시간이 곧 작업별 값이다. 무료 플랜 한도는 호출당 10ms다.
-
-| 작업 | 호출 | 성공 로그 |
-|---|---|---|
-| API 요청 | 운영 주소의 `/api/ping`을 여러 번 연다 | 요청 `GET /api/ping` |
-| 피드 수집·해석 | cron `*/30 * * * *` (매시 0, 30분) | `feed status=ok bytes=… items=…` |
-| 사이트 HTML 해석 | cron `15,45 * * * *` (매시 15, 45분) | `site status=ok bytes=… feeds=…` |
-
-1. Cloudflare 대시보드 → Workers & Pages → `special-palm-tree` → Observability(Logs).
-2. 호출 로그 하나를 펼쳐 CPU 시간(`CPU Time` 또는 `$workers.cpuTimeMs`)을 읽는다. cron은 이벤트의 cron 표현식이나 로그 문구로 구분한다.
-3. 요약값은 같은 Worker의 Metrics 탭 CPU Time(백분위수)에서 본다. 여기는 세 작업이 섞인다.
-
-issue #14에 작업마다 다음을 적는다.
-
-- 측정한 날짜, 배포된 커밋 SHA, 호출 수(cron은 여러 시간 치)
-- CPU 시간의 일반적인 값과 최댓값. 배포 직후 첫 호출(cold start)은 따로 적는다.
-- 로그 문구(`bytes`, `items`/`feeds`)
-- 결과(outcome)와 오류. 특히 CPU 한도 초과(`exceededCpu`, 오류 1102)
-
-`status=ok`가 아니거나 `items=0`, `feeds=0`이면 그 작업은 측정된 것이 아니다. 10ms를 넘으면 `status:needs-decision`을 달고 대안과 비용을 적는다.

@@ -1,0 +1,12 @@
+# Loaded by spt-firewall.service. These accounts run code that handles untrusted
+# input and must not get the VM's credentials. Port 53 stays open: the metadata
+# server is also the VM's DNS server.
+table inet spt
+delete table inet spt
+table inet spt {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid { "spt-app", "spt-build", "caddy" } ip daddr 169.254.169.254 tcp dport { 80, 443 } reject with tcp reset
+		meta skuid { "spt-app", "spt-build", "caddy" } ip6 daddr fd20:ce::254 tcp dport { 80, 443 } reject with tcp reset
+	}
+}

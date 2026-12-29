@@ -26,6 +26,15 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest
+      - name: Shell scripts
+        run: |
+          bash -n ../deploy/install.sh
+          shellcheck ../deploy/install.sh
+      - run: uv run ruff check ../deploy
+      - run: uv run ruff format --check ../deploy
+      - run: uv run pyright -p ../deploy
+      - name: Deploy tests on Debian 12's Python version
+        run: uv run --isolated --no-project --python 3.11 --with pytest==$(uv run python -c 'import pytest;print(pytest.__version__)') pytest -c ../deploy/pytest.ini ../deploy/tests
       - name: Migrate, run the API and call /api/ping, run the job once
         # FEED_URL is a blocked address, so no external site is needed.
         env:

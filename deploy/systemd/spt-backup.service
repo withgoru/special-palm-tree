@@ -1,0 +1,38 @@
+[Unit]
+Description=Back up the database to Cloud Storage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=spt-backup
+EnvironmentFile=/etc/spt/app.env
+EnvironmentFile=/etc/spt/backup.env
+StateDirectory=spt-backup
+StateDirectoryMode=0700
+# Not -I: the script imports dbcopy.py from its own root-owned folder.
+ExecStart=/usr/bin/python3 -E -s -B /usr/local/lib/spt/backup.py
+TimeoutStartSec=20min
+# Opening a WAL database needs write access to its -shm file.
+ReadWritePaths=/var/lib/spt
+UMask=0007
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK

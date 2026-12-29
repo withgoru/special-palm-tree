@@ -1,5 +1,5 @@
-// Writes build/_headers (Cloudflare static assets). SvelteKit starts the app with an inline
-// script whose content changes with every build, so its CSP hash is computed here.
+// Writes build/_headers, from which the deploy takes the CSP for Caddy. SvelteKit starts the app
+// with an inline script whose content changes with every build, so its CSP hash is computed here.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
