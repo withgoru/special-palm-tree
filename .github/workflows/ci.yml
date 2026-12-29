@@ -32,14 +32,15 @@ jobs:
         working-directory: frontend
         run: npm ci && npm run build
       - name: Run the Worker locally, call /api/ping and trigger the cron
-        # FEED_URL is overridden with a blocked address so no external site is needed.
+        # FEED_URL and SITE_URL are blocked addresses, so no external site is needed.
         run: |
-          uv run pywrangler dev --port 8787 --var FEED_URL:http://localhost/ > dev.log 2>&1 &
+          uv run pywrangler dev --port 8787 --var FEED_URL:http://localhost/ --var SITE_URL:http://localhost/ > dev.log 2>&1 &
           for _ in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8787/api/ping; then
               curl -fsS http://127.0.0.1:8787/cdn-cgi/handler/scheduled || break
+              curl -fsS "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=15,45+*+*+*+*" || break
               for _ in $(seq 1 10); do
-                grep -q "feed status=blocked_url" dev.log && exit 0
+                grep -q "feed status=blocked_url" dev.log && grep -q "site status=blocked_url" dev.log && exit 0
                 sleep 1
               done
               break
