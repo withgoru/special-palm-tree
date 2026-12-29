@@ -13,7 +13,9 @@ const turnstile = 'https://challenges.cloudflare.com';
 const csp = [
 	`script-src 'self' ${turnstile} ${hashes.join(' ')}`,
 	`frame-src ${turnstile}`,
-	"frame-ancestors 'none'"
+	"frame-ancestors 'none'",
+	"object-src 'none'",
+	"base-uri 'none'"
 ].join('; ');
 
 writeFileSync(

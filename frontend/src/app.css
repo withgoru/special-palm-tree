@@ -31,6 +31,14 @@
 	--card: #ffffff;
 	--border: #dce1e8;
 	--radius: 0.5rem;
+	/* shadcn components also read these directly with var(). */
+	--secondary: var(--muted);
+	--secondary-foreground: var(--foreground);
+	--accent: var(--muted);
+	--accent-foreground: var(--foreground);
+	--popover: var(--card);
+	--popover-foreground: var(--foreground);
+	--card-foreground: var(--foreground);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -83,7 +91,7 @@
 @layer base {
 	/* No font-size on the root: it follows the OS text size. */
 	html {
-		scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+		scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
 		line-height: 1.6;
 	}
 
