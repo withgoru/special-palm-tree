@@ -57,3 +57,13 @@ curl http://127.0.0.1:8787/cdn-cgi/handler/scheduled
 ```
 
 로컬 D1 마이그레이션은 `npx wrangler d1 migrations apply DB --local`이다.
+
+## D1 마이그레이션 규칙
+
+`main`에 머지하면 배포 명령이 운영 D1에 마이그레이션을 **자동으로 적용한다.**
+
+- 파일은 `backend/migrations/`에 `NNNN_이름.sql`로 두고, 번호는 4자리로 하나씩 올린다. 두 PR이 같은 번호를 쓰면 나중에 머지하는 쪽이 번호를 바꾼다.
+- `main`에 머지한 파일은 **수정, 이름 변경, 삭제를 하지 않는다.** 고칠 것은 새 번호의 파일로 더한다.
+- 마이그레이션은 새 코드 배포보다 먼저 적용되고, 배포가 실패하면 옛 코드가 새 스키마에서 계속 돈다. 옛 코드와 호환되게 만들고, 컬럼·표 삭제나 이름 변경은 코드에서 쓰지 않게 한 뒤 다음 PR에서 한다.
+- D1은 외래 키를 항상 강제한다. 부모 표(`users`, `feeds`, `items`)를 새로 만들어 바꾸는 방식은 `DROP TABLE`이 `ON DELETE CASCADE`를 실행해 자식 행이 지워질 수 있다(`PRAGMA defer_foreign_keys`로도 막지 못한다). 이런 변경은 Owner에게 먼저 묻는다.
+- PR 전에 `uv run pytest`(빈 DB에 전부 적용, 제약 확인)와 `npx wrangler d1 migrations apply DB --local`을 통과시킨다. 둘 다 빈 DB 기준이므로, 기존 행을 바꾸는 마이그레이션은 데이터를 넣고 확인하는 테스트를 더한다.

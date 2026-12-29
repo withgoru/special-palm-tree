@@ -76,6 +76,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
 
+- 시각은 모두 unix 초(UTC) 정수다. 실제 제약과 인덱스는 `backend/migrations/`가 기준이다. 계정, 피드, 글의 ID는 다시 쓰지 않는다(`AUTOINCREMENT`).
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
