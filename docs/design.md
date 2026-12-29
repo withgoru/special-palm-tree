@@ -60,6 +60,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `created_at` |
+| `invites` | `email`(unique, 소문자 정규화), `created_at` |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error` |
@@ -79,6 +80,10 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 ### 가입과 로그인
 가입과 로그인은 같은 화면이다. 코드를 확인했을 때 계정이 없으면 만든다.
+
+**가입 방식:** 설정값 `SIGNUP_MODE`가 `invite`(1차)면 `invites`에 있거나 이미 가입한 주소에만 코드를 보낸다. 초대되지 않은 주소도 응답과 안내는 같다. Owner가 `invites`에 주소를 직접 넣는다(관리자 화면 없음). 초대를 지워도 이미 만든 계정은 남으며, 막으려면 계정을 삭제한다. `open`으로 바꾸면 누구나 가입한다.
+
+**공개 전 점검:** `open`으로 바꾸기 전에 발송 한도, 가입 상한, 피드 상한, 개인정보 안내, 관리 수단(차단·삭제)을 다시 정하고 advisor 보안 리뷰를 받는다.
 
 1. 메일 주소를 입력하고 Turnstile을 통과한다. 서버가 응답 전에 siteverify로 토큰을 검증하고, 실패하면 코드를 만들지 않는다. `request`는 난수 32바이트 `challenge_id`를 `__Host-` 접두사의 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키로 주고(유효한 것이 있으면 재사용), 6자리 코드를 만들어 보낸다. 가입 여부나 제한 초과와 관계없이 응답 코드와 안내는 같다.
    - DB 작업과 발송은 진입점에서 전달받은 `ctx.waitUntil()`로 응답 뒤에 처리한다. FastAPI `BackgroundTasks`는 쓰지 않는다. 발송 실패는 주소와 코드를 뺀 로그로 남긴다.
@@ -234,12 +239,13 @@ issue #7의 코멘트에 있다.
 3. 보관 기간은 90일/180일이다.
 4. 서비스 전체 피드 상한은 90개, 수집 주기는 30분이다.
 5. 피드를 삭제(구독 해지)하면 그 피드의 글도 목록에서 사라진다.
+6. 1차는 초대한 주소만 가입한다. 이후 공개를 염두에 둔다.
 
 ## 10. Owner 확인이 필요한 제안
 
 답하기 전까지 확정이 아니다.
 
-1. 가입은 누구나, 최대 10명까지. (다른 선택지: 초대한 주소만. 공개 가입은 한 사람이 여러 주소로 자리를 채울 수 있다)
+1. 사용자 수 상한은 10명이다.
 2. 사용자당 피드 20개, 저장 URL 500개, 하루 구독 추가 30번.
 3. 발신 도메인을 구입한다. (연 $10 안팎으로 예상. "월 0원" 목표와 어긋난다)
 4. 사용자가 각자 자기 Discord webhook을 등록한다.
