@@ -63,6 +63,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
 | `app_state` | `key`, `value` (마지막 수집 cron 성공 시각) |
+| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 백업 보관 기간이 지나면 지운다) |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
@@ -75,7 +76,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
-- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 D1 Time Travel의 보관 기간 동안 백업에 남는다. 백업으로 복구하면 그 시점 뒤에 삭제한 계정을 다시 삭제한다(삭제한 `user_id`와 시각은 복구 전에 로그에서 확인한다).
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 D1 Time Travel의 보관 기간 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표를 내보내고, 복구 뒤 해당 계정을 다시 삭제한다.
 - 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
@@ -224,7 +225,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 - `/api/auth/*`를 뺀 모든 API는 세션이 없으면 거부한다. 정적 화면에는 데이터를 넣지 않는다.
 - 세션 쿠키는 `__Host-` 접두사에 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
-- 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고, 가입 화면에 수집 항목(메일 주소, 피드, 저장 URL, webhook)과 계정 삭제 방법을 적는다.
+- 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고, 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
 - 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 `CF-Connecting-IP`를 HMAC해서 저장한다.
 - Resend API 키, HMAC secret, webhook 암호화 키, Turnstile secret은 Worker secret에만 둔다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.
@@ -243,12 +244,12 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 ## 8. 품질과 배포
 
-- CI: `ruff`, `pytest`, `svelte-check`, 프런트엔드 빌드. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
+- CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
 - 첫 구현은 `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron만 배포해 구성 가능 여부와 CPU를 확인한다.
 - 첫 로그인 구현에서 `ctx.waitUntil()` 전달과 Resend 시험 발송을 확인한다.
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면은 [design-system.md](design-system.md)를 따르고, 작업에는 modern-web-guidance를 쓴다.
-- Cloudflare·Resend 계정, secret, 운영 배포는 Owner가 결정하고 실행한다. **운영 자격 증명은 GitHub에 두지 않는다.**
+- Cloudflare·Resend 계정과 secret은 Owner가 만들고 넣는다. 배포는 Cloudflare Workers Builds가 `main` 머지 때 한다(Owner가 repo를 연결한다). Python Workers 빌드와 D1 마이그레이션 적용이 여기서 되는지는 첫 구현에서 확인하고, 안 되면 Owner에게 다시 묻는다. **운영 자격 증명은 GitHub에 두지 않는다.**
 - CI workflow는 `pull_request` 트리거와 `contents: read` 권한만 쓴다. `pull_request_target`은 금지하고, Action은 commit SHA로 고정한다.
 - `uv.lock`과 npm lockfile을 커밋하고 CI는 잠긴 버전만 설치한다. Dependabot 보안 업데이트를 켠다(설정은 Owner).
 - 첫 구현에서 `.gitignore`에 `.dev.vars*`, `.env*`, `.wrangler/`를 넣는다.

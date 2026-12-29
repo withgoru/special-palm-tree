@@ -19,6 +19,13 @@
 
 `main`에는 PR로만 반영하며, force push와 삭제는 금지한다.
 
+## issue 작성과 순서
+
+- 구현 issue는 [작업 양식](.github/ISSUE_TEMPLATE/task.md)을 쓴다. issue 하나는 작은 PR 하나로 끝날 크기로 나눈다.
+- `status:ready`를 달 수 있는 상태: 양식이 채워졌고, 인수 조건을 확인할 수 있고, 선행 issue가 모두 닫혔고, 남은 Owner 결정이 없다.
+- 전체 목록과 순서는 상위 issue 하나에 둔다.
+- 문서와 issue가 다르면 문서가 기준이다. 다른 점을 발견하면 Owner에게 알리고 같은 PR에서 맞춘다.
+
 ## 작업 루프
 
 Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
@@ -32,6 +39,7 @@ Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
 - `status:ready`는 Owner만 단다. 에이전트는 달지 않는다.
 - 고를 issue가 없거나 이전 루프의 PR이 아직 열려 있으면(연결된 issue가 `status:blocked`나 `status:needs-decision`인 PR은 제외) Owner에게 알리고 멈춘다.
 - 진행 중 Owner 결정이 필요해지면 `status:needs-decision`을 달고 질문한 뒤 멈춘다. 다른 issue로 넘어가지 않는다.
+- 어떤 이유로든 멈출 때는 issue에 **한 일, 남은 일, 다음 행동**을 적는다. 새 세션은 대화 기록 없이 issue, PR, 문서만으로 이어갈 수 있어야 한다.
 - 멈춘 issue는 Owner가 대화에서 재개를 지시하면 라벨을 떼고 기존 PR에서 이어가며, 실패 횟수는 0부터 센다.
 
 ## 리뷰
@@ -41,6 +49,7 @@ Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
 - 코멘트에는 리뷰한 커밋 SHA와 판정(`LGTM` 또는 `Changes requested`)을 적는다.
 - Advisor에게는 issue, diff, CI 결과를 전달하고, 작성자의 추론은 전달하지 않는다.
 - Advisor는 리뷰 대상 코드를 직접 고치지 않는다.
+- `Changes requested`는 다음이 있을 때만 준다: 인수 조건 미충족, 버그, 보안 문제나 데이터 손실 위험, 필요한 테스트 누락, 문서와 동작의 불일치. 취향과 개선 제안은 선택(optional)으로 적고 판정에 넣지 않는다.
 
 ## 커밋과 머지
 
@@ -48,6 +57,12 @@ Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
 - 머지는 squash만 사용한다. **PR 제목과 본문이 그대로 커밋 메시지가 되므로 둘 다 영어로 작성한다.**
 - PR 제목 형식: `type: summary` (예: `feat: add login page`)
 - 머지한 브랜치는 자동 삭제된다.
+
+## 배포
+
+- `main`에 머지하면 Cloudflare(Workers Builds)가 빌드해 운영에 배포한다. **Owner의 머지가 곧 운영 배포 결정이다.** 배포 키를 GitHub에 두지 않는다.
+- 환경은 로컬과 운영 둘뿐이다.
+- 배포 후에만 확인할 수 있는 항목(CPU 사용량 등)은 별도 issue로 만들고, 통과 전에는 다음 기능 issue를 ready로 하지 않는다.
 
 ## 계획과 문서
 
