@@ -58,6 +58,8 @@ def code_of(pages: dict[str, tuple[int, str | None, list[bytes]]]) -> str:
         ("http", "127.0.0.1", "", False, False),
         ("http", "169.254.169.254", "", False, False),
         ("http", "[::1]", "", False, False),
+        ("http", "0x7f.1", "", False, False),
+        ("http", "127.1", "", False, False),
     ],
 )
 def test_is_allowed(

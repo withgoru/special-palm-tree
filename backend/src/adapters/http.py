@@ -1,61 +1,163 @@
-"""Workers fetch and URL bindings for core.fetch."""
+"""Outbound HTTP for URLs that come from users: SSRF-safe GET.
 
-# The js and pyodide modules exist only inside the Workers runtime.
-# pyright: reportMissingImports=false, reportUnknownVariableType=false
-# pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
+The host is resolved once per connection, every address must be public, and the
+TCP connection goes to a checked address. TLS (SNI, certificate) and the Host
+header still use the original name. Environment proxies are never used.
+"""
 
-from collections.abc import AsyncGenerator, AsyncIterator
+import asyncio
+import socket
+import ssl
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import cast
+from urllib.parse import quote, urljoin, urlsplit
 
-from js import URL, AbortSignal, Object, fetch
-from pyodide.ffi import to_js
+import httpcore
 
-from core.fetch import Response, Url, fetch_capped
+from core.feed import FeedError
+from core.fetch import Response, Url, fetch_capped, is_public_address
 
-TIMEOUT_MS = 10_000
+TIMEOUT_SECONDS = 10.0
+# Per address, so that one unreachable address does not use up the whole time.
+CONNECT_SECONDS = 4.0
+
+_HEADERS = [
+    ("User-Agent", "special-palm-tree"),
+    # Compressed bodies are refused, so the size cap counts decompressed bytes.
+    ("Accept-Encoding", "identity"),
+]
+_HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-._")
+_URL_SAFE = "/%:@!$&'()*+,;=[]-._~"
+
+Resolve = Callable[[str, int], Awaitable[list[str]]]
 
 
-def _parse(url: str, base: str | None) -> Url:
-    parsed: Any = URL.new(url, base) if base else URL.new(url)
-    return Url(
-        href=str(parsed.href),
-        scheme=str(parsed.protocol).removesuffix(":"),
-        host=str(parsed.hostname),
-        port=str(parsed.port),
-        has_userinfo=bool(parsed.username or parsed.password),
+async def resolve_host(host: str, port: int) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(
+        host, port, type=socket.SOCK_STREAM
     )
+    return list(dict.fromkeys(str(info[4][0]) for info in infos))
 
 
-async def _chunks(reader: Any) -> AsyncIterator[bytes]:
-    while reader is not None:
-        result: Any = await reader.read()
-        if result.done:
-            return
-        yield result.value.to_bytes()
+def _ascii_host(host: str) -> str:
+    return host.encode("idna").decode("ascii").lower().rstrip(".")
 
 
-async def fetch_bytes(url: str) -> bytes:
-    # One signal for the whole exchange: redirects and body reads included.
-    signal: Any = AbortSignal.timeout(TIMEOUT_MS)
+def parse_url(url: str, base: str | None, service_domain: str = "") -> Url:
+    """Normalise a URL; raise ValueError if it is malformed or our own domain."""
+    url = url.strip()
+    if "\\" in url or any(char < " " or char == "\x7f" for char in url):
+        raise ValueError("forbidden character")
+    parts = urlsplit(urljoin(base, url) if base else url)
+    host = parts.hostname or ""
+    if "[" in parts.netloc:
+        host = f"[{host}]"
+    else:
+        host = _ascii_host(host)
+        if not set(host) <= _HOST_CHARS:
+            raise ValueError("forbidden host")
+    if service_domain:
+        own = _ascii_host(service_domain.strip())
+        if host == own or host.endswith(f".{own}"):
+            raise ValueError("own domain")
+    port = "" if parts.port is None else str(parts.port)
+    href = f"{parts.scheme}://{host}{f':{port}' if port else ''}"
+    href += quote(parts.path or "/", safe=_URL_SAFE)
+    if parts.query:
+        href += f"?{quote(parts.query, safe=_URL_SAFE + '?')}"
+    has_userinfo = "@" in parts.netloc
+    return Url(href, parts.scheme, host, port, has_userinfo)
 
-    @asynccontextmanager
-    async def request(href: str) -> AsyncGenerator[Response]:
-        options = to_js(
-            {"redirect": "manual", "signal": signal},
-            dict_converter=Object.fromEntries,
-        )
-        response: Any = await fetch(href, options)
-        reader: Any = response.body.getReader() if response.body else None
-        try:
-            location: Any = response.headers.get("location")
-            yield Response(
-                status=int(response.status),
-                location=str(location) if location else None,
-                chunks=_chunks(reader),
-            )
-        finally:
-            if reader is not None:
-                await reader.cancel()
 
-    return await fetch_capped(url, _parse, request)
+class _PinnedBackend(httpcore.AsyncNetworkBackend):
+    def __init__(self, resolve: Resolve, dial: httpcore.AsyncNetworkBackend) -> None:
+        self._resolve = resolve
+        self._dial = dial
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        addresses = await self._resolve(host, port)
+        # One bad address rejects the host: it must not depend on the order.
+        if not addresses or not all(map(is_public_address, addresses)):
+            raise FeedError("blocked_url")
+        *others, last = addresses
+        for address in others:
+            try:
+                return await self._dial.connect_tcp(address, port, timeout=timeout)
+            except httpcore.ConnectError, httpcore.ConnectTimeout:
+                continue
+        return await self._dial.connect_tcp(last, port, timeout=timeout)
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+async def fetch_bytes(
+    url: str,
+    *,
+    service_domain: str = "",
+    resolve: Resolve = resolve_host,
+    dial: httpcore.AsyncNetworkBackend | None = None,
+    ssl_context: ssl.SSLContext | None = None,
+) -> bytes:
+    """GET a public http(s) URL. Raise FeedError with a classification code.
+
+    resolve, dial and ssl_context exist for tests; application code leaves them.
+    The address check is not replaceable.
+    """
+    # httpcore types this export as a union with its missing-extra stand-in.
+    dial = dial or cast(httpcore.AsyncNetworkBackend, httpcore.AnyIOBackend())
+    backend = _PinnedBackend(resolve, dial)
+
+    def parse(href: str, base: str | None) -> Url:
+        return parse_url(href, base, service_domain)
+
+    try:
+        # One deadline for DNS, redirects and the body.
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            # No keep-alive: every hop resolves and checks again.
+            async with httpcore.AsyncConnectionPool(
+                ssl_context=ssl_context or ssl.create_default_context(),
+                max_keepalive_connections=0,
+                network_backend=backend,
+            ) as pool:
+
+                @asynccontextmanager
+                async def request(href: str) -> AsyncGenerator[Response]:
+                    async with pool.stream(
+                        "GET",
+                        href,
+                        headers=_HEADERS,
+                        extensions={"timeout": {"connect": CONNECT_SECONDS}},
+                    ) as response:
+                        headers = {
+                            name.lower(): value for name, value in response.headers
+                        }
+                        encodings = [
+                            value.strip().lower()
+                            for name, value in response.headers
+                            if name.lower() == b"content-encoding"
+                        ]
+                        if response.status == 200 and any(
+                            value not in (b"", b"identity") for value in encodings
+                        ):
+                            raise FeedError("unsupported_encoding")
+                        location = headers.get(b"location")
+                        yield Response(
+                            status=response.status,
+                            location=location.decode("utf-8", errors="replace")
+                            if location
+                            else None,
+                            chunks=response.aiter_stream(),
+                        )
+
+                return await fetch_capped(url, parse, request)
+    except TimeoutError as error:
+        raise FeedError("timeout") from error

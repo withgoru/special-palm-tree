@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -24,33 +26,19 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - run: npm ci
-      - name: Build the frontend (the Worker serves it as static assets)
-        working-directory: frontend
-        run: npm ci && npm run build
-      - name: Run the Worker locally, call /api/ping and trigger the cron
-        # FEED_URL and SITE_URL are blocked addresses, so no external site is needed.
+      - name: Migrate, run the API and call /api/ping, run the job once
+        # FEED_URL is a blocked address, so no external site is needed.
+        env:
+          FEED_URL: http://localhost/
         run: |
-          uv run pywrangler dev --port 8787 --var FEED_URL:http://localhost/ --var SITE_URL:http://localhost/ > dev.log 2>&1 &
-          for _ in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:8787/api/ping; then
-              curl -fsS http://127.0.0.1:8787/cdn-cgi/handler/scheduled || break
-              curl -fsS "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=15,45+*+*+*+*" || break
-              for _ in $(seq 1 10); do
-                grep -q "feed status=blocked_url" dev.log && grep -q "site status=blocked_url" dev.log && exit 0
-                sleep 1
-              done
-              break
-            fi
-            sleep 2
-          done
-          cat dev.log
-          exit 1
-      - name: Apply D1 migrations locally
-        run: npx wrangler d1 migrations apply DB --local
+          uv run python src/migrate.py
+          uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
+          if ! curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/api/ping; then
+            cat server.log
+            exit 1
+          fi
+          uv run python src/job.py | tee job.log
+          grep -qx "feed status=blocked_url" job.log
 
   frontend:
     runs-on: ubuntu-latest
