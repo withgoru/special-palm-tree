@@ -1,12 +1,13 @@
 # special-palm-tree
 
-문서: [docs/](docs/) · 개발 원칙: [CONTRIBUTING.md](CONTRIBUTING.md)
+문서: [docs/](docs/) · 개발 원칙: [CONTRIBUTING.md](CONTRIBUTING.md) · 운영: [docs/operations.md](docs/operations.md)
 
 ## 로컬 실행
 
 필요한 것: [uv](https://docs.astral.sh/uv/), Node.js 22.19 이상.
 
 ```bash
+(cd frontend && npm ci && npm run build)
 cd backend && npm ci && uv run pywrangler dev
 ```
 
