@@ -30,13 +30,14 @@
 
 Owner가 작업 세션에 "다음 issue 진행해"라고 말하면 시작한다.
 
-1. `status:ready`인 열린 issue 중 `priority:`가 가장 높은 것 **하나**를 고른다. 같으면 먼저 만든 것이다. `status:blocked`나 `status:needs-decision`이 있는 issue는 건너뛴다.
+1. `status:ready`인 열린 issue 중 `priority:`가 가장 높은 것 **하나**를 고른다(아래의 동시 진행 조건에 맞는 것은 함께 고를 수 있다). 같으면 먼저 만든 것이다. `status:blocked`나 `status:needs-decision`이 있는 issue는 건너뛴다.
 2. 위 작업 흐름대로 PR을 만들고, CI(생긴 뒤)와 Advisor 리뷰를 통과할 때까지 고친다.
 3. `LGTM`이면 Owner에게 머지를 요청하고 멈춘다. 다음 issue로 넘어가지 않는다.
 4. 같은 PR에서 `Changes requested`가 **3번 연속** 나오면 issue에 `status:blocked`를 달고, 막힌 이유를 적고, Owner에게 알린 뒤 멈춘다.
 5. 반복되는 실수를 발견하면 `CLAUDE.md`에 반영하자고 Owner에게 제안한다.
 
-- `status:ready`는 Owner만 단다. 에이전트는 달지 않는다.
+- 라벨은 `status:ready`를 포함해 에이전트가 단다. 위 "issue 작성과 순서"의 조건을 갖춘 issue에만 단다.
+- 선행 issue가 닫혔고 고치는 파일이 겹치지 않는 작업은 Sonnet 서브에이전트(`model: sonnet`)로 동시에 진행한다. 한 issue 안에서 폴더가 나뉘는 경우도 같다. 커밋, PR, GitHub 기록은 작업 세션만 한다. PR은 issue마다 따로 만든다.
 - 고를 issue가 없거나 이전 루프의 PR이 아직 열려 있으면(연결된 issue가 `status:blocked`나 `status:needs-decision`인 PR은 제외) Owner에게 알리고 멈춘다.
 - 진행 중 Owner 결정이 필요해지면 `status:needs-decision`을 달고 질문한 뒤 멈춘다. 다른 issue로 넘어가지 않는다.
 - 어떤 이유로든 멈출 때는 issue에 **한 일, 남은 일, 다음 행동**을 적는다. 새 세션은 대화 기록 없이 issue, PR, 문서만으로 이어갈 수 있어야 한다.

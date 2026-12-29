@@ -22,11 +22,11 @@ README와 라이선스 없이 빈 **public** GitHub repo를 만든 뒤, Claude C
 
 **작업 루프**
 - 내가 "다음 issue 진행해"라고 말하면 시작한다.
-- `status:ready`인 열린 issue 중 `priority:`가 가장 높은 것 하나를 고른다. 같으면 먼저 만든 것이다. `status:blocked`, `status:needs-decision`은 건너뛴다.
+- `status:ready`인 열린 issue 중 `priority:`가 가장 높은 것 하나를 고른다. 같으면 먼저 만든 것이다. 선행 issue가 닫혔고 파일이 겹치지 않는 작업은 Sonnet 서브에이전트로 동시에 진행한다. `status:blocked`, `status:needs-decision`은 건너뛴다.
 - PR을 만들고 CI(생긴 뒤)와 advisor 리뷰를 통과할 때까지 고친다. `LGTM`이면 나에게 머지를 요청하고 멈춘다.
 - 같은 PR에서 `Changes requested`가 3번 연속 나오면 `status:blocked`를 달고 이유를 issue에 적은 뒤 나에게 알리고 멈춘다.
 - 반복되는 실수는 `CLAUDE.md`에 반영하자고 나에게 제안한다.
-- `status:ready`는 나만 단다. 고를 issue가 없거나 이전 루프의 PR이 열려 있으면(연결된 issue가 `status:blocked`나 `status:needs-decision`인 PR은 제외) 알리고 멈춘다.
+- 라벨(`status:ready` 포함)은 에이전트가 단다. 고를 issue가 없거나 이전 루프의 PR이 열려 있으면(연결된 issue가 `status:blocked`나 `status:needs-decision`인 PR은 제외) 알리고 멈춘다.
 - 진행 중 내 결정이 필요해지면 `status:needs-decision`을 달고 질문한 뒤 멈춘다. 다른 issue로 넘어가지 않는다.
 - 멈춘 issue는 내가 대화에서 재개를 지시하면 라벨을 떼고 기존 PR에서 이어가며, 실패 횟수는 0부터 센다.
 
