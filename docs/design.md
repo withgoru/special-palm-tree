@@ -76,7 +76,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
-- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 D1 Time Travel의 보관 기간 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표를 내보내고, 복구 뒤 해당 계정을 다시 삭제한다.
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 D1 Time Travel의 보관 기간 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표를 내보내고, 복구 뒤 해당 계정을 다시 삭제하고 내보낸 행을 `deleted_accounts`에 다시 넣는다.
 - 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
@@ -218,7 +218,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 ### 보관
 - 저장한 날(`created_at`)을 기준으로, 구독자가 모두 읽은 피드 글은 90일, 그렇지 않은 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
 - 저장 URL은 지우기 전까지 보관한다.
-- 만든 지 24시간이 지난 로그인 코드(발송 제한 계산에 필요)와 만료된 세션도 함께 지운다.
+- 만든 지 24시간이 지난 로그인 코드(발송 제한 계산에 필요)와 만료된 세션, 백업 보관 기간이 지난 `deleted_accounts` 행도 함께 지운다.
 - 보관 정리는 하루 한 번 별도 cron으로 나눠서 실행한다.
 
 ## 7. 보안
@@ -245,7 +245,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 ## 8. 품질과 배포
 
 - CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
-- 첫 구현은 `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron만 배포해 구성 가능 여부와 CPU를 확인한다.
+- 처음 작업은 issue 셋으로 나눈다. ① 뼈대와 CI ② `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron의 배포(Workers Builds 연결, `main` 외 브랜치 빌드 끄기 포함) ③ 배포된 것의 CPU 측정.
 - 첫 로그인 구현에서 `ctx.waitUntil()` 전달과 Resend 시험 발송을 확인한다.
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면은 [design-system.md](design-system.md)를 따르고, 작업에는 modern-web-guidance를 쓴다.
