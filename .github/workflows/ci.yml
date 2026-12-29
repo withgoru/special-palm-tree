@@ -24,6 +24,19 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Run the Worker locally and call /api/ping
+        run: |
+          uv run pywrangler dev --port 8787 > dev.log 2>&1 &
+          for _ in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:8787/api/ping && exit 0
+            sleep 2
+          done
+          cat dev.log
+          exit 1
 
   frontend:
     runs-on: ubuntu-latest
