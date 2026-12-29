@@ -62,6 +62,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
+| `app_state` | `key`, `value` (마지막 수집 cron 성공 시각) |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
@@ -79,6 +80,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
 ## 4. 동작
+
+**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 D1 Time Travel을 쓰며, 보관 기간은 공식 문서로 확인하고 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
 
 **언어:** 화면 언어는 ① 이 브라우저에서 고른 값(`localStorage`) ② 로그인한 계정의 `users.locale` ③ 브라우저 언어 순으로 정한다. 로그인 때 고른 값이 있으면 `users.locale`을 그 값으로 갱신한다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
 
@@ -162,6 +165,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`)와 `before`(목록 응답에 담긴 서버 시각)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리하며 D1 일일 쓰기 한도를 쓴다 |
+| `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
 
