@@ -13,9 +13,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "triggers": { "crons": ["*/30 * * * *"] },
-  // Public feed only; never put a secret here.
-  "vars": { "FEED_URL": "https://github.blog/feed/" },
+  // One trigger per workload: feed collection, then site URL feed autodiscovery.
+  "triggers": { "crons": ["*/30 * * * *", "15,45 * * * *"] },
+  // Public URLs only; never put a secret here.
+  "vars": {
+    "FEED_URL": "https://github.blog/feed/",
+    "SITE_URL": "https://github.blog/"
+  },
   "d1_databases": [
     {
       "binding": "DB",
