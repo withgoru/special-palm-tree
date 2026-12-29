@@ -1,0 +1,44 @@
+[project]
+name = "backend"
+version = "0.0.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    # 0.142 added OpenTelemetry, which breaks on Python Workers (cloudflare/python-workers-examples a1a3deb).
+    "fastapi<0.142",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2",
+    "pyright",
+    "pytest",
+    "ruff",
+    "workers-py",
+    "workers-runtime-sdk",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+src = ["src"]
+extend-exclude = ["python_modules", ".venv-workers", "node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"

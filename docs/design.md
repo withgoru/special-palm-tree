@@ -44,9 +44,11 @@ Cron(1분) ─ Worker(수집 → 저장 → 전송) ─ RSS 사이트, Discord w
 
 ```text
 backend/
-  core/       # 피드 해석, 중복 판정, 메시지 구성 (Cloudflare 의존 없음)
-  adapters/   # D1, HTTP, 설정 (Cloudflare 의존)
-  api/        # FastAPI 라우터
+  src/        # Worker에 올라가는 코드만 둔다 (main 주변의 .py는 모두 업로드된다)
+    core/     # 피드 해석, 중복 판정, 메시지 구성 (Cloudflare 의존 없음)
+    adapters/ # D1, HTTP, 설정 (Cloudflare 의존)
+    api/      # FastAPI 라우터
+  tests/
 frontend/     # SvelteKit
 docs/
 ```
