@@ -6,5 +6,25 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["python_workers"],
   "preview_urls": false,
+  // Static files are served without running the Worker; only /api/* reaches it.
+  // Build the frontend first: the directory must exist for dev and deploy.
+  "assets": {
+    "directory": "../frontend/build",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": { "crons": ["*/30 * * * *"] },
+  // Public feed only; never put a secret here.
+  "vars": { "FEED_URL": "https://github.blog/feed/" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "special-palm-tree",
+      // PLACEHOLDER: the Owner replaces this with the id of the created database
+      // (docs/operations.md). Local dev works with it; a real deploy does not.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": { "enabled": true }
 }

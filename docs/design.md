@@ -40,6 +40,8 @@ Worker 하나가 정적 파일, `/api/*`, cron을 모두 담당하는 것을 목
 Cron(1분) ─ Worker(수집 → 저장 → 전송) ─ RSS 사이트, Discord webhook
 ```
 
+배포 확인 단계(issue #13)의 현재 상태: `wrangler.jsonc`의 `assets`가 `frontend/build`를 제공하고 `/api/*`만 Worker를 거친다(SPA fallback). cron은 30분마다 설정값 `FEED_URL`의 공개 피드 하나를 가져와 항목 수만 로그에 남기고 저장하지 않는다. `/health`, 보안 헤더, 1분 cron은 이후 issue에서 넣는다. 운영 설정 절차는 [operations.md](operations.md)에 있다.
+
 ### 코드 구조
 
 ```text
@@ -249,6 +251,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - CI: `ruff`, Python 타입 검사(pyright), `pytest`, `svelte-check`, ESLint·Prettier, Vitest, 프런트엔드 빌드, `ko`/`en` 메시지 키 일치 검사. 첫 구현 issue에서 만들고 `main` 필수 조건으로 건다(설정은 Owner).
 - 처음 작업은 issue 셋으로 나눈다. ① 뼈대와 CI ② `/api` 하나, 정적 화면, 실제 피드 1개를 수집하는 cron의 배포(Workers Builds 연결, `main` 외 브랜치 빌드 끄기 포함) ③ 배포된 것의 CPU 측정.
 - 첫 로그인 구현에서 `ctx.waitUntil()` 전달과 Resend 시험 발송을 확인한다.
+- `pywrangler`는 Worker 의존성을 `backend/pylock.toml`로 고정한다. 아직 커밋하지 않았다. 생성에는 `index.pyodide.org` 접속이 필요하다([operations.md](operations.md)).
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면은 [design-system.md](design-system.md)를 따르고, 작업에는 modern-web-guidance를 쓴다.
 - Cloudflare·Resend 계정과 secret은 Owner가 만들고 넣는다. 배포는 Cloudflare Workers Builds가 `main` 머지 때 한다(Owner가 repo를 연결한다). Python Workers 빌드와 D1 마이그레이션 적용이 여기서 되는지는 첫 구현에서 확인하고, 안 되면 Owner에게 다시 묻는다. **운영 자격 증명은 GitHub에 두지 않는다.**

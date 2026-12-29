@@ -28,15 +28,28 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
-      - name: Run the Worker locally and call /api/ping
+      - name: Build the frontend (the Worker serves it as static assets)
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Run the Worker locally, call /api/ping and trigger the cron
+        # FEED_URL is overridden with a blocked address so no external site is needed.
         run: |
-          uv run pywrangler dev --port 8787 > dev.log 2>&1 &
+          uv run pywrangler dev --port 8787 --var FEED_URL:http://localhost/ > dev.log 2>&1 &
           for _ in $(seq 1 90); do
-            curl -fsS http://127.0.0.1:8787/api/ping && exit 0
+            if curl -fsS http://127.0.0.1:8787/api/ping; then
+              curl -fsS http://127.0.0.1:8787/cdn-cgi/handler/scheduled
+              for _ in $(seq 1 10); do
+                grep -q "feed status=blocked_url" dev.log && exit 0
+                sleep 1
+              done
+              break
+            fi
             sleep 2
           done
           cat dev.log
           exit 1
+      - name: Apply D1 migrations locally
+        run: npx wrangler d1 migrations apply DB --local
 
   frontend:
     runs-on: ubuntu-latest
