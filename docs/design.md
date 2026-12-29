@@ -59,7 +59,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `created_at` |
+| `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
@@ -79,6 +79,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
 ## 4. 동작
+
+**언어:** 화면은 브라우저가 고른 언어를 쓴다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
 
 ### 가입과 로그인
 가입과 로그인은 같은 화면이다. 코드를 확인했을 때 계정이 없으면 만든다.
