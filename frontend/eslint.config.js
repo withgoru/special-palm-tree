@@ -6,7 +6,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default defineConfig(
-	globalIgnores(['.svelte-kit/', 'build/']),
+	globalIgnores(['.svelte-kit/', 'build/', 'src/lib/paraglide/']),
 	js.configs.recommended,
 	ts.configs.recommended,
 	svelte.configs.recommended,
@@ -20,5 +20,10 @@ export default defineConfig(
 		languageOptions: {
 			parserOptions: { extraFileExtensions: ['.svelte'], parser: ts.parser }
 		}
+	},
+	{
+		// shadcn-svelte components get their href from the caller.
+		files: ['src/lib/components/ui/**'],
+		rules: { 'svelte/no-navigation-without-resolve': 'off' }
 	}
 );

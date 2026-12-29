@@ -1,12 +1,18 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import Page from './+page.svelte';
+import Feeds from './feeds/+page.svelte';
+import Items from './+page.svelte';
+import Settings from './settings/+page.svelte';
 
-describe('placeholder page', () => {
-	it('renders one top-level heading', () => {
+describe('placeholder pages', () => {
+	it.each([
+		['/', Items, 'Posts'],
+		['/feeds', Feeds, 'Feeds'],
+		['/settings', Settings, 'Settings']
+	])('%s renders one top-level heading', (_path, Page, heading) => {
 		const { body } = render(Page);
 
-		expect(body.match(/<h1>/g)).toHaveLength(1);
-		expect(body).toContain('<h1>special-palm-tree</h1>');
+		expect(body.match(/<h1[\s>]/g)).toHaveLength(1);
+		expect(body).toContain(`<h1>${heading}</h1>`);
 	});
 });
