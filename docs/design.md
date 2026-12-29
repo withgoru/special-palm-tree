@@ -55,7 +55,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error` |
+| `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error` |
 | `items` | `id`, `feed_id`(저장 URL은 null), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `read_at` |
 | `deliveries` | `item_id`(unique), `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at` |
 | `settings` | `key`, `value` (webhook 전송 중지 시각 등) |
@@ -89,7 +89,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 2. 다음 cron이 `next_fetch_at`이 지난 피드 중 `pending`을 먼저 수집한다.
 3. 최근 글을 최대 50개 저장한다. 50개를 넘는 글은 내용 없이 `dedupe_key`만 저장해 다음 수집에서 새 글로 판정되지 않게 한다.
 4. 최근 5개만 전송 대기에 넣고 한 메시지로 보낸다. 나머지는 Discord로 보내지 않는다.
-5. 성공하면 `initialized_at`을 기록한다. `initialized_at`이 없는 피드는 상태와 관계없이 이 첫 등록 규칙을 적용한다.
+5. 성공하면 첫 등록 글을 저장한 시각 이후로 `initialized_at`을 기록한다. `initialized_at`이 없는 피드는 상태와 관계없이 이 첫 등록 규칙을 적용한다.
 6. 실패하면 `error`와 이유를 화면에 보여준다. 강제 종료돼 이유를 남기지 못한 `pending` 피드는, 다음 cron에서 `fail_count`가 3 이상이면 `error`로 바꾼다.
 
 "최근"은 `published_at` 순이며, 없으면 피드에 나온 순서를 따른다.
@@ -99,7 +99,9 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌린다. 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
 - cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
 - `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
-- 한 번에 앞에서부터 200개까지만 해석한다. 새 글이 한 번에 50개를 넘거나 최근 24시간에 200개를 넘으면, 저장하지 않고 피드를 `error`로 바꿔 수집을 멈춘다. (다시 켜는 것은 사용자가 한다)
+- 한 번에 앞에서부터 200개까지만 해석한다. `initialized_at`이 있는 피드에서 새 글이 한 번에 50개를 넘거나 최근 24시간에 200개를 넘으면, 저장하지 않고 피드를 `stopped`로 바꾼다. 24시간 집계에서 첫 등록 때 저장한 행은 뺀다(`created_at`이 `initialized_at` 이후인 행만 센다).
+- `stopped` 피드는 cron에서 제외한다(`error`는 계속 재시도한다). 사용자가 다시 켜면 `initialized_at`을 비워 첫 등록 규칙으로 수집한다.
+- 알려진 제한: 오래된 글이 먼저 나오는 200개 초과 피드는 새 글을 놓칠 수 있다.
 - 제목과 URL 길이를 제한하고(URL 2,000자), `dedupe_key`는 고정 길이 해시로 저장한다.
 - 새 글만 저장하고 전송 대기에 넣는다. `items`와 `deliveries`는 한 `batch()`로 저장한다.
 - 실패하면 간격을 두 배씩 늘려 최대 24시간. 10회 연속 실패하면 `error`로 표시하고, 24시간 간격으로 계속 시도한다.
@@ -122,6 +124,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 |---|---|
 | `POST /api/auth/request`, `POST /api/auth/verify`, `POST /api/auth/logout` | 로그인 코드 요청, 확인, 로그아웃 |
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 피드 관리 |
+| `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(저장 URL만) |
