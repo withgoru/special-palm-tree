@@ -80,7 +80,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 
 ## 4. 동작
 
-**언어:** 화면은 브라우저가 고른 언어를 쓴다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
+**언어:** 화면 언어는 ① 이 브라우저에서 고른 값(`localStorage`) ② 로그인한 계정의 `users.locale` ③ 브라우저 언어 순으로 정한다. 로그인 때 고른 값이 있으면 `users.locale`을 그 값으로 갱신한다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정하고, 계정을 만들 때 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
 
 ### 가입과 로그인
 가입과 로그인은 같은 화면이다. 코드를 확인했을 때 계정이 없으면 만든다.
@@ -155,6 +155,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `POST /api/auth/request`, `POST /api/auth/verify`, `POST /api/auth/logout` | 로그인 코드 요청, 확인, 로그아웃 |
 | `GET /api/me`, `DELETE /api/me`, `POST /api/me/logout-all` | 내 정보, 계정 삭제, 전체 로그아웃 |
 | `PUT /api/me/webhook`, `DELETE /api/me/webhook` | webhook 등록(시험 전송), 삭제 |
+| `PUT /api/me/locale` | 언어 저장 (`ko`/`en`) |
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
@@ -246,3 +247,4 @@ issue #7의 코멘트에 있다.
 6. 1차는 초대한 주소만 가입한다. 이후 공개를 염두에 둔다.
 7. 보유한 도메인을 사용한다. 도메인 이름은 설정값으로 두고 문서와 코드에 적지 않는다.
 8. 사용자 최대 10명, 사용자당 피드 20개·저장 URL 500개, 하루 구독 추가 30번, 각자 Discord webhook 등록.
+9. 색은 Slate Blue, 제목 글꼴은 IBM Plex Sans KR, 나머지는 SUIT. 화면과 메일은 한국어·영어를 지원한다.
