@@ -67,7 +67,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
 | `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique |
-| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at` |
+| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id` |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
 
@@ -153,6 +153,12 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 저장할 때 페이지 제목을 가져온다. 실패하면 URL을 제목으로 쓴다.
 - 저장한 URL도 저장한 사용자의 Discord로 보낸다.
 
+### 피드 글 저장
+- 글의 URL, 제목, 요약을 복사해 내 저장 항목(`owner_id`)을 만들고 `source_item_id`(원본 삭제 시 `NULL`)를 둔다. 외부 요청과 Discord 전송은 없다. 500개 한도에 세고, 시간당 URL 저장 한도에는 세지 않는다. 같은 URL을 이미 저장했으면 그대로 둔다.
+- "전체"와 "안 읽음"에서는 원본이 보이는 동안 복사본을 숨긴다. "저장"에는 복사본이 보인다. 읽음 상태를 바꾸면 원본과 복사본에 함께 적용한다.
+- 복사본은 보관 기간 정리와 구독 해지의 영향을 받지 않는다. 원본이 사라지면 "전체"에도 보인다.
+- 원본 항목의 "저장됨"은 같은 URL의 내 저장 항목이 있는지로 판단한다.
+
 ## 5. API
 
 | 메서드와 경로 | 설명 |
@@ -164,6 +170,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
+| `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`)와 `before`(목록 응답에 담긴 서버 시각)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리하며 D1 일일 쓰기 한도를 쓴다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
