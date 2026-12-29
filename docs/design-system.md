@@ -68,7 +68,7 @@
 | 필터 | Tabs | 안 읽음 / 전체 / 저장 |
 | 글 항목 | 목록(`<ul>`) + 구분선 | 카드를 쓰지 않는다 |
 | 상태 | Badge | 처리 중, 정상, 가져오지 못함, 멈춤 |
-| 확인 | Alert Dialog | 구독 해지, 삭제, 계정 삭제 |
+| 확인 | Alert Dialog | 구독 해지, 삭제, 계정 삭제, 모두 읽음 |
 | 상단 띠 | Alert | Discord 연결 끊김 |
 | 짧은 알림 | Sonner(toast) | 저장 완료 등. 입력 오류는 toast가 아니라 입력창 아래에 쓴다. `mode-watcher` 의존을 빼고 `theme="system"` |
 | 불러오는 중 | Skeleton | |

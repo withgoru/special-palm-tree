@@ -159,6 +159,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
+| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`)와 `before`(목록 응답에 담긴 서버 시각)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리하며 D1 일일 쓰기 한도를 쓴다 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
 
