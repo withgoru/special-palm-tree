@@ -1,6 +1,6 @@
 # PRD: RSS 피더 + Discord 전송 (1차)
 
-결정 기록: issue #7. 화면 흐름: [user-flow.md](user-flow.md). 기술 설계: [design.md](design.md). 서비스 이름은 아직 정하지 않았다.
+결정 기록: issue #7. 화면 흐름: [user-flow.md](user-flow.md). 디자인: [design-system.md](design-system.md). 기술 설계: [design.md](design.md). 서비스 이름은 아직 정하지 않았다.
 
 ## 1. 문제
 
@@ -63,6 +63,8 @@
 - 30분마다 새 글을 확인해 구독자의 Discord로 피드별 최대 5개씩 묶어 보낸다.
 - 전송에 실패하면 다시 시도한다.
 
+화면 언어는 한글이며 모바일 브라우저에서도 쓸 수 있어야 한다.
+
 ## 5. 범위 밖
 
 - **2차 이후:** `/save` 명령, Discord 버튼, 채널 분기와 하루 요약, 본문 추출, 태그
@@ -79,5 +81,3 @@
 
 - 성공 기준의 값 (위 표는 제안)
 - 서비스 이름
-- 모바일 브라우저 대응 수준
-- 화면 언어
