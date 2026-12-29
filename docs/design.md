@@ -40,7 +40,7 @@ Worker 하나가 정적 파일, `/api/*`, cron을 모두 담당하는 것을 목
 Cron(1분) ─ Worker(수집 → 저장 → 전송) ─ RSS 사이트, Discord webhook
 ```
 
-배포 확인 단계(issue #13)의 현재 상태: `wrangler.jsonc`의 `assets`가 `frontend/build`를 제공하고 `/api/*`만 Worker를 거친다(SPA fallback). cron은 30분마다 설정값 `FEED_URL`의 공개 피드 하나를 가져와 항목 수만 로그에 남기고 저장하지 않는다. `/health`, 보안 헤더, 1분 cron은 이후 issue에서 넣는다. 운영 설정 절차는 [operations.md](operations.md)에 있다.
+배포 확인 단계(issue #13)의 현재 상태: `wrangler.jsonc`의 `assets`가 `frontend/build`를 제공하고 `/api/*`만 Worker를 거친다(SPA fallback). cron은 30분마다 설정값 `FEED_URL`의 공개 피드 하나를 가져와 항목 수만 로그에 남기고 저장하지 않는다. 보안 헤더는 화면 빌드가 만드는 `_headers`로 내려준다. `/health`, 1분 cron, 사용자 URL을 받을 때의 자기 도메인 거부는 이후 issue에서 넣는다. 운영 설정 절차는 [operations.md](operations.md)에 있다.
 
 ### 코드 구조
 

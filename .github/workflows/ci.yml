@@ -37,7 +37,7 @@ jobs:
           uv run pywrangler dev --port 8787 --var FEED_URL:http://localhost/ > dev.log 2>&1 &
           for _ in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8787/api/ping; then
-              curl -fsS http://127.0.0.1:8787/cdn-cgi/handler/scheduled
+              curl -fsS http://127.0.0.1:8787/cdn-cgi/handler/scheduled || break
               for _ in $(seq 1 10); do
                 grep -q "feed status=blocked_url" dev.log && exit 0
                 sleep 1
@@ -48,6 +48,8 @@ jobs:
           done
           cat dev.log
           exit 1
+      - name: TEMPORARY print pylock.toml
+        run: uv run pywrangler sync && cat pylock.toml
       - name: Apply D1 migrations locally
         run: npx wrangler d1 migrations apply DB --local
 
