@@ -28,6 +28,8 @@
 | 로그인 | 직접 구현 (이메일 OTP) |
 | 인증 메일 | Resend 무료 플랜 |
 
+운영 주소는 하나만 연다. `preview_urls = false`를 명시해, 옛 버전이 운영 DB에 연결된 채 열려 있지 않게 한다.
+
 Worker 하나가 정적 파일, `/api/*`, cron을 모두 담당하는 것을 목표로 한다. Python Worker에서 이 조합이 되는지는 첫 구현에서 확인하고, 안 되면 이 문서를 고친다.
 
 ```text
@@ -60,8 +62,8 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `login_codes` | `id`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `expires_at`, `created_at` |
 
-- `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일의 해시. `(feed_id, dedupe_key)`는 unique다.
-- 저장 URL은 `dedupe_key`에 정규화한 URL을 넣고, `feed_id IS NULL`인 행에 대한 부분 unique 인덱스를 둔다. (SQLite unique는 NULL을 서로 다른 값으로 본다)
+- `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
+- 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `feed_id IS NULL`인 행에 대한 부분 unique 인덱스를 둔다. (SQLite unique는 NULL을 서로 다른 값으로 본다)
 - 피드를 삭제하면 그 피드의 글과 전송 대기도 삭제한다.
 - 저장 URL을 삭제하면 그 전송 대기도 삭제한다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
@@ -75,7 +77,12 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 2. 코드는 10분 뒤 만료하고 한 번만 쓸 수 있다. 새 코드를 만들면 이전 코드는 폐기한다. 5번 틀리면 폐기한다.
 3. 성공하면 30일짜리 세션을 만든다. 로그아웃하면 세션을 지운다.
 
-발송 제한: 60초에 1번, 최근 24시간에 10번, IP당 1시간에 3번. 제한 검사와 코드 생성은 원자적으로 한다. 누군가 메일 주소를 알면 하루 한도를 소진시켜 로그인을 막을 수 있다. 문제가 되면 CAPTCHA(Turnstile)를 추가한다.
+발송 제한: 60초에 1번, 최근 24시간에 10번, IP당(IPv6는 `/64`) 1시간에 3번. 제한 검사와 코드 생성은 원자적으로 한다. 누군가 메일 주소를 알면 하루 한도를 소진시켜 로그인을 막을 수 있다. 문제가 되면 CAPTCHA(Turnstile)를 추가한다.
+
+### 복구
+- 로그인이 막히거나 메일 계정을 잃으면, Owner가 D1에 세션 토큰의 해시를 직접 넣어 들어간다.
+- 쿠키 유출이 의심되면 `sessions`를 모두 지워 전체 로그아웃한다.
+- 허용 메일 주소를 바꾸면 `sessions`와 `login_codes`를 모두 지운다.
 
 ### 피드 등록
 1. `pending`으로 저장하고 화면에 "처리 중입니다. 잠시 후 확인해주세요"를 보여준다.
@@ -92,13 +99,15 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌린다. 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
 - cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
 - `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
+- 한 번에 앞에서부터 200개까지만 해석한다. 새 글이 한 번에 50개를 넘거나 최근 24시간에 200개를 넘으면, 저장하지 않고 피드를 `error`로 바꿔 수집을 멈춘다. (다시 켜는 것은 사용자가 한다)
+- 제목과 URL 길이를 제한하고(URL 2,000자), `dedupe_key`는 고정 길이 해시로 저장한다.
 - 새 글만 저장하고 전송 대기에 넣는다. `items`와 `deliveries`는 한 `batch()`로 저장한다.
 - 실패하면 간격을 두 배씩 늘려 최대 24시간. 10회 연속 실패하면 `error`로 표시하고, 24시간 간격으로 계속 시도한다.
 
 ### 전송
 - 대기 중인 글을 **피드별로** 묶어 최대 5개를 한 메시지(embed)로 보낸다. 저장 URL은 따로 묶는다. cron 한 번에 최대 2개 메시지.
 - 새 글은 수집한 다음 cron(약 1분 뒤)에 전송된다.
-- 제목 200자, 요약 300자로 자른다. `allowed_mentions`는 비운다.
+- 제목 200자, 요약 300자로 자른다.
 - `429`면 `retry_after` 동안 webhook 전체의 전송을 멈춘다. 시도 횟수에 넣지 않는다.
 - 그 밖의 오류는 1, 2, 4, 8분 간격으로 최대 5회 시도한 뒤 `failed`.
 - 전송은 "최소 1회"라서, 드물게 중복될 수 있다.
@@ -127,11 +136,12 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 |---|---|
 | CPU | 호출당 10ms |
 | 외부 요청 | 호출당 50개 |
-| D1 쿼리 | 호출당 50개 |
+| D1 쿼리 | 호출당 50개로 가정 (자료에 따라 1,000개라고 해서 첫 구현에서 확인) |
 | D1 하루 | 읽기 500만 행, 쓰기 10만 행 |
 | Resend 무료 | 하루 100통, 월 3,000통. 도메인 인증이 없으면 Resend 계정 본인 주소로만 보낼 수 있다고 알려져 있다(시험 발송으로 확인) |
 | Discord | 메시지당 embed 10개, 총 6000자, `429`의 `retry_after` |
 
+- 누구나 `/api` 요청을 반복해 무료 요청 한도(하루 10만 번)를 소진시킬 수 있다. 받아들인 위험이다. 정적 파일은 Worker를 거치지 않게 한다.
 - CPU 10ms가 가장 큰 위험이다. 첫 배포에서 측정하고, 넘으면 cron당 피드 수를 줄인다. 그래도 넘으면 유료 전환을 Owner가 결정한다.
 - 쓰기는 `batch()`로 묶는다. D1은 쿼리당 바인딩 변수가 100개라 큰 다중 행 `INSERT`를 쓰지 않는다.
 - cron당 피드 수를 줄이면 피드 상한도 함께 줄어든다. (2개면 60개)
@@ -159,10 +169,16 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 `CF-Connecting-IP`를 HMAC해서 저장한다.
 - 허용 메일 주소, Resend API 키, HMAC secret은 Worker secret에만 둔다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.
-- 로컬 개발용 인증 우회를 둔다면, 운영 설정에는 켤 수 있는 값을 두지 않고 `localhost` 요청에만 적용한다.
-- 가져오는 URL은 `http`/`https`, 80/443 포트만 허용하고, IP 주소 직접 입력과 `localhost`는 거부한다. 리다이렉트마다 다시 검사한다.
+- 로컬 개발에서 인증을 우회하지 않는다. 로그인 코드를 로컬 콘솔에 출력해 쓴다.
+- 가져오는 URL은 `http`/`https`, 80/443 포트만 허용한다. `fetch`와 같은 WHATWG URL 해석기로 정규화한 호스트를 검사해 IP 주소(`2130706433`, `0x7f.1`, `[::ffff:…]` 같은 표기 포함), `localhost`(`localhost.` 포함), 사용자 정보가 든 URL, 자기 도메인을 거부한다. `redirect: "manual"`로 직접 따라가며 매번 다시 검사한다.
+- 응답 크기 1MB는 **압축 해제 후** 크기를 스트리밍으로 세어 넘으면 중단한다. 10초 타임아웃은 본문 수신까지 포함한다. 페이지 제목 조회에도 적용한다.
 - Workers의 `fetch`로는 접속 IP를 고정할 수 없다. VM으로 옮기면 DNS 해석 결과의 사설 IP 차단을 추가해야 한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
+- 보안 헤더를 붙인다. 정적 응답은 `_headers` 파일, API 응답은 코드에서 `Content-Security-Policy`(`script-src 'self'`와 필요한 해시, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다. API에는 `Cache-Control: no-store`를 더한다.
+- 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
+- DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
+- Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
+- `last_error`와 로그에는 분류 코드만 남긴다. 예외 원문에는 토큰이 든 URL이 섞일 수 있다.
 - 피드 HTML은 저장할 때 텍스트로 바꾸고, 화면은 HTML로 렌더링하지 않는다. 링크는 `http`/`https`만 연다.
 - webhook URL은 Worker secret에만 둔다. repo, 로그, 화면에 남기지 않는다.
 
@@ -173,7 +189,10 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 첫 로그인 구현에서 `ctx.waitUntil()` 전달과 Resend 시험 발송을 확인한다.
 - `core/`는 Cloudflare 없이 테스트한다.
 - 화면 작업에는 modern-web-guidance 스킬을 쓴다.
-- Cloudflare·Resend 계정, secret, 운영 배포는 Owner가 결정하고 실행한다.
+- Cloudflare·Resend 계정, secret, 운영 배포는 Owner가 결정하고 실행한다. **운영 자격 증명은 GitHub에 두지 않는다.**
+- CI workflow는 `pull_request` 트리거와 `contents: read` 권한만 쓴다. `pull_request_target`은 금지하고, Action은 commit SHA로 고정한다.
+- `uv.lock`과 npm lockfile을 커밋하고 CI는 잠긴 버전만 설치한다. Dependabot 보안 업데이트를 켠다(설정은 Owner).
+- 첫 구현에서 `.gitignore`에 `.dev.vars*`, `.env*`, `.wrangler/`를 넣는다.
 
 ## 9. Owner 결정 기록
 
