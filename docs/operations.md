@@ -9,7 +9,7 @@
 ```bash
 cd backend && npm ci
 npx wrangler login
-npx wrangler d1 create special-palm-tree
+npx wrangler d1 create special-palm-tree --location apac
 ```
 
 (대시보드의 D1 화면에서 같은 이름으로 만들어도 된다.) 위치는 Asia-Pacific(`apac`)이며 만든 뒤에는 바꿀 수 없다. `database_id`는 `backend/wrangler.jsonc`에 반영되어 있다. 비밀값이 아니다. DB를 새로 만들면 이 값을 바꾸는 PR을 올린다.
