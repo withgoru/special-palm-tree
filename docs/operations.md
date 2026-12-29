@@ -12,6 +12,8 @@
 
 ### 1. 프로젝트
 
+이 서비스만 쓰는 **전용 프로젝트**를 만든다. 아래 방화벽 규칙 삭제는 같은 네트워크의 다른 VM에도 영향을 준다.
+
 ```bash
 gcloud config set project PROJECT_ID
 gcloud services enable compute.googleapis.com storage.googleapis.com iap.googleapis.com

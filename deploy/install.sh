@@ -50,6 +50,8 @@ grep -qx /swapfile <<<"$(swapon --show=NAME --noheadings)" || swapon /swapfile
 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
 
 export DEBIAN_FRONTEND=noninteractive
+# Right after boot another apt run may hold the lock.
+echo 'DPkg::Lock::Timeout "300";' >/etc/apt/apt.conf.d/51spt-lock-timeout
 apt-get update
 apt-get install -y ca-certificates curl gnupg git python3 sqlite3 xz-utils unzip nftables unattended-upgrades \
 	debian-keyring debian-archive-keyring apt-transport-https
@@ -86,7 +88,7 @@ install -d -m 0750 -o spt-build -g spt-build /var/lib/spt-build
 install -d -m 0700 -o spt-app -g spt-app /var/lib/spt-predeploy
 install -d -m 2770 -o spt-app -g spt-db /var/lib/spt
 # SQLite gives its -wal and -shm files the mode of this file.
-[[ -e /var/lib/spt/app.db ]] || install -m 0660 -o spt-app -g spt-db /dev/null /var/lib/spt/app.db
+[[ -e /var/lib/spt/app.db ]] || runuser -u spt-app -- install -m 0660 -g spt-db /dev/null /var/lib/spt/app.db
 
 # Node 22 (official binaries) and uv (official wheel on PyPI), checked against the pins.
 tmp=$(mktemp -d)
