@@ -1,4 +1,9 @@
-<main>
-	<h1>special-palm-tree</h1>
-	<p>Under construction.</p>
-</main>
+<script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
+</script>
+
+<svelte:head>
+	<title>{m.nav_items()} · special-palm-tree</title>
+</svelte:head>
+
+<h1>{m.nav_items()}</h1>

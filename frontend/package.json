@@ -8,9 +8,9 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build",
+		"build": "vite build && node scripts/write-headers.js",
 		"preview": "vite preview",
-		"prepare": "svelte-kit sync",
+		"prepare": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy localStorage custom-browserLanguage baseLocale && svelte-kit sync",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
@@ -18,10 +18,17 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@fontsource/ibm-plex-sans-kr": "^6.0.0",
+		"@iconify-json/iconoir": "^1.2.12",
+		"@inlang/paraglide-js": "^3.5.1",
+		"@inlang/plugin-message-format": "^4.6.4",
+		"@sun-typeface/suit": "^2.0.5",
 		"@sveltejs/adapter-static": "^4.0.2",
 		"@sveltejs/kit": "^3.7.0",
 		"@sveltejs/vite-plugin-svelte": "^7.4.0",
+		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^22.20.8",
+		"clsx": "^2.1.1",
 		"eslint": "^10.17.0",
 		"eslint-config-prettier": "^10.2.0",
 		"eslint-plugin-svelte": "^3.24.1",
@@ -30,9 +37,16 @@
 		"prettier-plugin-svelte": "^4.2.0",
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.2",
+		"tailwind-merge": "^3.7.3",
+		"tailwind-variants": "^3.3.1",
+		"tailwindcss": "^4.3.5",
 		"typescript": "~6.0.3",
 		"typescript-eslint": "^8.79.0",
+		"unplugin-icons": "^24.0.1",
 		"vite": "^8.4.6",
 		"vitest": "^5.1.2"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
 	}
 }

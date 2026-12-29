@@ -1,0 +1,8 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"skip_to_content": "Skip to content",
+	"nav_label": "Main",
+	"nav_items": "Posts",
+	"nav_feeds": "Feeds",
+	"nav_settings": "Settings"
+}

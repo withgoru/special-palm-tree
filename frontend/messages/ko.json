@@ -1,0 +1,8 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"skip_to_content": "본문 바로가기",
+	"nav_label": "주 메뉴",
+	"nav_items": "글",
+	"nav_feeds": "피드",
+	"nav_settings": "설정"
+}
