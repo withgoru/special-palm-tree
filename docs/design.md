@@ -66,7 +66,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
-| `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique |
+| `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique, `notify`(기본 1) |
 | `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id` |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
@@ -159,6 +159,9 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 - 복사본은 보관 기간 정리와 구독 해지의 영향을 받지 않는다. 원본이 사라지면 "전체"에도 보인다.
 - 원본 항목의 "저장됨"은 같은 URL의 내 저장 항목이 있는지로 판단한다.
 
+### 피드별 Discord 알림
+`notify`가 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
+
 ## 5. API
 
 | 메서드와 경로 | 설명 |
@@ -168,6 +171,7 @@ VM으로 옮길 때는 `adapters/`와 실행 진입점만 바꾸는 것을 목�
 | `PUT /api/me/webhook`, `DELETE /api/me/webhook` | webhook 등록(시험 전송), 삭제 |
 | `PUT /api/me/locale` | 언어 저장 (`ko`/`en`) |
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
+| `PATCH /api/feeds/{id}` | 내 구독의 `notify` 바꾸기 |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `GET /api/items?filter=unread\|all\|saved&cursor=` | 통합 목록 |
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |

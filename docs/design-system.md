@@ -67,6 +67,7 @@
 | 로그인 코드 | Input 하나 | `inputmode="numeric"`, `autocomplete="one-time-code"`. 칸을 6개로 나누지 않는다 |
 | 필터 | Tabs | 안 읽음 / 전체 / 저장 |
 | 글 항목 | 목록(`<ul>`) + 구분선 | 카드를 쓰지 않는다 |
+| 피드별 알림 | Switch | 항상 보이는 라벨 "Discord 알림" |
 | 상태 | Badge | 처리 중, 정상, 가져오지 못함, 멈춤 |
 | 확인 | Alert Dialog | 구독 해지, 삭제, 계정 삭제, 모두 읽음 |
 | 상단 띠 | Alert | Discord 연결 끊김 |
