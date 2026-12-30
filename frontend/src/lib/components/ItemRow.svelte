@@ -54,7 +54,7 @@
 
 <li id="item-{item.id}" tabindex="-1" class="flex min-h-14 items-start gap-2 py-1">
 	<!-- The link covers the whole text column, so that it is large enough to touch. -->
-	<div class="@container relative min-w-0 flex-1">
+	<div class="@container relative isolate min-w-0 flex-1">
 		<div
 			class={[
 				'font-heading text-[0.9375rem]',
