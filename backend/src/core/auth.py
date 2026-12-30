@@ -89,6 +89,12 @@ def keyed_hash(secret: str, purpose: str, *values: str) -> str:
     return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
+def reader_account(secret: str, user_id: int, created_at: int) -> str:
+    """Tells accounts apart on a device without giving out the id. The time of creation
+    keeps it from coming back if a restore hands out the id again."""
+    return keyed_hash(secret, "reader-account", str(user_id), str(created_at))
+
+
 def ip_bucket(host: str) -> str:
     """The unit of the IP limit: an IPv4 address, or an IPv6 /64."""
     try:

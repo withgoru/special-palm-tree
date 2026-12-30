@@ -11,6 +11,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Warning from '~icons/iconoir/warning-triangle';
 	import { m } from '#lib/paraglide/messages.js';
+	import { closeExpiryNotice } from '#lib/reader/store.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	let { children, data } = $props();
@@ -25,7 +26,16 @@
 	const bare = $derived(
 		page.url.pathname === resolve('/') || page.url.pathname === resolve('/login')
 	);
-	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
+	const titles = [...links, { route: '/reader', label: m.nav_reader }] as const;
+	const screen = $derived(titles.find(({ route }) => page.url.pathname === resolve(route))?.label);
+	let noticeClosed = $state(false);
+
+	function closeNotice() {
+		closeExpiryNotice();
+		noticeClosed = true;
+		// The pressed button is gone with the notice.
+		document.getElementById('main')?.focus();
+	}
 
 	if (browser) document.documentElement.lang = getLocale();
 
@@ -59,6 +69,14 @@
 					{m.webhook_broken_link()}
 				</a>
 			</p>
+		</div>
+	{/if}
+	{#if data.expired && !noticeClosed}
+		<div role="status" class="bg-muted wide:order-none order-first px-5 py-2">
+			<div class="mx-auto flex w-full max-w-[45rem] flex-wrap items-center gap-x-3">
+				<p class="min-w-0 flex-1 basis-60">{m.reader_expired()}</p>
+				<Button variant="outline" class="min-h-11" onclick={closeNotice}>{m.close()}</Button>
+			</div>
 		</div>
 	{/if}
 	<ConsentBanner />
@@ -95,6 +113,14 @@
 			<h1>{screen?.()}</h1>
 			<p class="mt-4" role="alert">{m.error_failed()}</p>
 			<Button class="mt-4" onclick={() => invalidateAll()}>{m.retry()}</Button>
+			{#if data.offlineReader}
+				<a
+					href={resolve('/reader')}
+					class="text-primary flex min-h-11 w-fit items-center underline"
+				>
+					{m.reader_offline_link()}
+				</a>
+			{/if}
 		{:else}
 			{@render children()}
 		{/if}

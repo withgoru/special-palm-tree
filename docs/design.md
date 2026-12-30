@@ -185,7 +185,7 @@ docs/
 전송 대기는 `notify = 1`인 구독에만 만든다. 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
 
 ### Reader: 페이지 중계와 본문 추출
-설계와 Owner 결정은 issue #61. 본문은 **브라우저에서 추출해 기기에만** 두고(저장은 다음 단계), 서버는 추출도 저장도 하지 않는다. 브라우저가 CORS 때문에 다른 사이트를 직접 읽을 수 없어 서버는 페이지를 중계만 한다.
+설계와 Owner 결정은 issue #61. 본문은 **브라우저에서 추출해 기기에만** 두고(담는 화면은 다음 단계), 서버는 추출도 저장도 하지 않는다. 브라우저가 CORS 때문에 다른 사이트를 직접 읽을 수 없어 서버는 페이지를 중계만 한다.
 
 **중계(`POST /api/items/{id}/page`):**
 - 내 저장 항목이나 내가 구독한 피드의 글만 된다. 임의 URL은 받지 않는다. 그 밖과 URL이 비워진 글은 `404`다. 다만 자기 링크를 저장하면 웹 중계로 쓸 수 있어 아래 한도를 둔다.
@@ -199,6 +199,14 @@ docs/
 - 화면과 분리된 문서(`document.implementation.createHTMLDocument`)를 만든다(`DOMParser`처럼 스크립트를 실행하지 않고 이미지 등을 받지 않는다). 그 뒤 `@mozilla/readability`(Apache-2.0)를 돌리고, 결과를 다시 훑어 `{kind: p|h|li|quote|pre, text}`만 만든다(표는 `p`). 원본 노드는 화면 문서에 붙이지 않고 HTML은 저장하지 않는다. 결과는 20만 자, 2,000블록에서 자른다.
 - 화면이 멈추지 않도록 큰 문서는 거절한다(`too_many_elements`). `DOMParser` 대신 같은 성질(스크립트 실행·로드 없음)의 빈 문서에 원문을 256자씩 써서 브라우저의 파서가 읽게 하고, 도중에 요소 2만 개 초과, 요소 깊이 합 50만 초과, 1.5초 초과면 멈춘다. 속성 1,000개가 넘는 요소와 글자 수×깊이 합이 3,000만을 넘는 문서도 거절하고, 긴 속성값과 제목은 1,000자로 줄인 뒤 Readability를 돌린다.
 - 시험 화면 `/reader-test`는 로그인해야 열리고 메뉴에 없다. 실제 페이지를 확인하는 임시 화면이며(issue #71) Reader 화면을 만들 때 지운다(issue #74).
+
+**기기 저장(`frontend/src/lib/reader/store.ts`, issue #73):**
+- `GET /api/me`의 `account`는 HMAC(`AUTH_SECRET`, 용도 구분 문자열 + 사용자 id + 생성 시각)이다. 백업 복구로 id가 다시 쓰여도 값이 겹치지 않는다. `AUTH_SECRET`이 없으면 `null`이고, 바꾸면 값이 바뀌어 기기 본문이 지워진다.
+- IndexedDB `spt-reader`: 글의 키는 `[account, url]`이고 내부 `id`, `{title, source, blocks, saved_at, checked_at}`을 담는다. 서버가 마지막으로 알려준 `account`도 둔다. 화면에는 그 계정의 글만 보인다.
+- 삭제: 로그아웃(모든 기기 포함)과 계정 삭제는 `401`로 끝난 경우까지 전부 지운다. 못 지웠으면 다음에 열 때 다시 지운다. 다른 `account`가 확인되면 나머지 계정의 글을 지운다. 다른 곳에서 끊긴 세션(`401`)은 지우지 않고 보이지 않게만 한다. 로그인에 성공하면 서버가 누구인지 알려주기 전까지 현재 `account`를 비운다.
+- 30일 확인 만료: 앱을 열거나 화면을 옮길 때마다(로그인 화면, `401` 뒤 포함) 가장 최근 `checked_at`이 30일 넘은 계정의 글을 지우고, 닫을 때까지 안내한다. 지금 확인된 계정은 지우지 않고 `checked_at`을 갱신한다(1시간에 한 번까지).
+- 오프라인 진입: `/api/me`는 2.5초까지 기다린다(응답이 없어도 `/reader`가 3초 안에 열리도록). 답이 없거나 실패·`5xx`면, 로그인 표시(`signed-in`)가 있을 때 `/reader`는 열리고 다른 화면은 오류 안내와 Reader 링크를 보여준다. 표시가 없으면 `/reader`도 열지 않는다.
+- `/reader`는 지금 저장한 글의 제목 목록만 보여주며 메뉴에 없다. 읽기와 담기는 issue #74다.
 
 ## 5. API
 
@@ -222,7 +230,7 @@ docs/
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
 
 - `DELETE /api/me`(`{"confirm"}`)는 확인 문구가 `delete my account` 또는 `계정 삭제`일 때만 3절의 대상을 한 트랜잭션으로 지우고 세션 쿠키를 지운다. 앞뒤 공백, 영문 대소문자, 한글 조합 방식(NFC)은 가리지 않으며, 화면 언어가 계정의 `locale`과 다를 수 있어 두 문구를 모두 받는다. 오류: `400 invalid_request`(본문 없음), `400 confirmation_mismatch`. 삭제와 겹쳐 이미 시작한 Discord 전송 한 건은 도착할 수 있다.
-- `GET /api/me`는 `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
+- `GET /api/me`는 `account`(4절 "Reader"), `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
 - `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
@@ -287,7 +295,7 @@ docs/
 - XML 외부 엔티티와 엔티티 확장을 끈다.
 - 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
 - 화면 빌드는 `index.html`(소개 페이지, 한국어로 만들고 브라우저에서 언어를 바꾼다)과 `200.html`(앱 셸)을 낸다. Caddy는 파일이 없는 경로에 `200.html`을 준다. CSP는 두 파일의 inline script 해시를 모두 담는다. 로그인한 적이 있는 브라우저는 `localStorage`의 `signed-in` 표시(계정 정보 없음)를 `app.html`의 스크립트가 읽어 `/`를 그리기 전에 `/posts`로 보낸다. 세션 확인은 그대로 API가 한다.
-- **PWA 껍데기(issue #72):** `manifest.webmanifest`의 시작 경로는 `/posts`다. service worker는 `200.html`과 빌드의 JS·CSS를 버전별 캐시에 담고, 상태나 MIME이 하나라도 틀리면 설치하지 않는다. 글꼴은 쓸 때 담는다. 앱 경로의 탐색은 네트워크 먼저이고, 실패, 5xx, 3초 초과면 캐시의 `200.html`을 준다. `/`, `/api`, `/health`, 외부 출처는 다루지 않고, 네트워크에서 받은 HTML은 저장하지 않는다. 새 버전은 앱을 모두 닫은 뒤 적용된다. 지우는 절차는 [operations.md](operations.md) "service worker 해제".
+- **PWA 껍데기(issue #72):** `manifest.webmanifest`의 시작 경로는 `/posts`다. service worker는 `200.html`과 빌드의 JS·CSS를 버전별 캐시에 담고, 상태나 MIME이 하나라도 틀리면 설치하지 않는다. 글꼴은 쓸 때 담는다. 앱 경로의 탐색은 네트워크 먼저이고, 실패, 5xx, 3초 초과면 캐시의 `200.html`을 준다. `/reader`만은 캐시의 `200.html`을 바로 준다(느린 망에서 대기가 겹치지 않게). `/`, `/api`, `/health`, 외부 출처는 다루지 않고, 네트워크에서 받은 HTML은 저장하지 않는다. 새 버전은 앱을 모두 닫은 뒤 적용된다. 지우는 절차는 [operations.md](operations.md) "service worker 해제".
 - 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
 - DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
 - Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
