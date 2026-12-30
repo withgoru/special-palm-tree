@@ -99,6 +99,8 @@
 	"group_earlier": "Earlier",
 	"item_unread": "Unread",
 	"item_untitled": "Untitled",
+	"item_summary": "Summary",
+	"item_summary_of": "Summary: {title}",
 	"item_mark_read": "Mark as read: {title}",
 	"item_mark_unread": "Mark as unread: {title}",
 	"items_all_read": "You have read everything.",

@@ -7,6 +7,8 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import CheckCircle from '~icons/iconoir/check-circle';
 	import Circle from '~icons/iconoir/circle';
+	import NavArrowDown from '~icons/iconoir/nav-arrow-down';
+	import NavArrowUp from '~icons/iconoir/nav-arrow-up';
 	import Bookmark from '~icons/iconoir/bookmark';
 	import BookmarkSolid from '~icons/iconoir/bookmark-solid';
 	import Trash from '~icons/iconoir/trash';
@@ -29,6 +31,9 @@
 		onsave: () => void;
 		ondelete: (opener: HTMLElement) => void;
 	} = $props();
+
+	// Below 40em only: from there on the summary is always shown.
+	let expanded = $state(false);
 
 	const url = $derived(webUrl(item.url));
 	const title = $derived(item.title || url || m.item_untitled());
@@ -74,12 +79,38 @@
 				{@render titleText()}
 			{/if}
 		</div>
-		<p class="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-			{#if !item.read}<span class="sr-only">{m.item_unread()}. </span>{/if}
-			<bdi>{source}</bdi> · {timeText(item.time, now, getLocale())}
-		</p>
+		<div class="flex flex-wrap items-center gap-x-2">
+			<p class="text-muted-foreground text-sm [overflow-wrap:anywhere]">
+				{#if !item.read}<span class="sr-only">{m.item_unread()}. </span>{/if}
+				<bdi>{source}</bdi> · {timeText(item.time, now, getLocale())}
+			</p>
+			{#if item.summary}
+				<!-- Above the link's area. The negative margin keeps the line low and the target large. -->
+				<Button
+					variant="ghost"
+					class="text-muted-foreground wide:hidden relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-muted-foreground dark:hover:bg-transparent"
+					aria-label={m.item_summary_of({ title })}
+					aria-expanded={expanded}
+					aria-controls="summary-{item.id}"
+					onclick={() => (expanded = !expanded)}
+				>
+					{m.item_summary()}
+					{#if expanded}
+						<NavArrowUp aria-hidden="true" />
+					{:else}
+						<NavArrowDown aria-hidden="true" />
+					{/if}
+				</Button>
+			{/if}
+		</div>
 		{#if item.summary}
-			<p class="text-muted-foreground max-wide:hidden line-clamp-1 text-sm">
+			<p
+				id="summary-{item.id}"
+				class={[
+					'text-muted-foreground line-clamp-3 text-sm [overflow-wrap:anywhere]',
+					!expanded && 'max-wide:hidden'
+				]}
+			>
 				<bdi>{item.summary}</bdi>
 			</p>
 		{/if}
