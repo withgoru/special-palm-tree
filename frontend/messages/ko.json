@@ -99,6 +99,8 @@
 	"group_earlier": "이전",
 	"item_unread": "안 읽음",
 	"item_untitled": "제목 없음",
+	"item_summary": "요약",
+	"item_summary_of": "요약: {title}",
 	"item_mark_read": "읽음으로 표시: {title}",
 	"item_mark_unread": "안 읽음으로 표시: {title}",
 	"items_all_read": "모두 읽었습니다.",
