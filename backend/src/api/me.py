@@ -41,10 +41,15 @@ class NewLocale(BaseModel):
 def me(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, str | None]:
     value = stored_webhook(con, user.id)
     url = value and decrypt(ctx.settings.webhook_key, user.id, value)
+    status = user.webhook_status
+    # Saved, but without the key that opens it: nothing is sent, and it is not
+    # Discord that refused.
+    if status == "ok" and not url:
+        status = "unreadable"
     return {
         "email": user.email,
         "locale": user.locale,
-        "webhook_status": user.webhook_status,
+        "webhook_status": status,
         "webhook_last4": last4(url) if url else None,
     }
 

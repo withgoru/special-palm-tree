@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import { addFeed, listFeeds, problemText, removeFeed, resumeFeed, timeText } from './feeds';
+import {
+	addFeed,
+	listFeeds,
+	problemText,
+	removeFeed,
+	resumeFeed,
+	setNotify,
+	timeText
+} from './feeds';
 
 overwriteGetLocale(() => 'en');
 
@@ -32,6 +40,18 @@ describe('feed calls', () => {
 			['/api/feeds/7', { method: 'DELETE' }],
 			['/api/feeds/7/resume', { method: 'POST' }]
 		]);
+	});
+
+	it('patches the notification switch', async () => {
+		const fetcher = answer(200, { id: 7, notify: false });
+
+		await setNotify(fetcher, 7, false);
+
+		expect(fetcher).toHaveBeenCalledWith('/api/feeds/7', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: '{"notify":false}'
+		});
 	});
 
 	it.each([

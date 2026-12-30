@@ -167,7 +167,9 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 3. 설정 화면에서 webhook을 저장해 시험 메시지가 오는지 확인한다. 실패는 `journalctl -u spt-api`에 `webhook test status=failed reason=…`로 남는다(주소는 남기지 않는다).
 
-키를 잃거나 바꾸면 저장한 webhook을 풀 수 없다. 사용자가 설정에서 다시 저장해야 한다.
+키를 잃거나 바꾸면 저장한 webhook을 풀 수 없다. 화면에 "읽을 수 없습니다"가 뜨고, 작업 로그에 `unreadable_webhooks=…`가 붙으며 전송 대기는 남는다. 사용자가 설정에서 다시 저장해야 한다(남은 대기는 그 채널로 간다).
+
+전송 결과는 `journalctl -u spt-job`의 `job status=ok …` 줄에 `sent=…`(보낸 메시지 수), `delivery_error=…`(`http_429`, `http_404`, `timeout` 등)로 남는다. 주소는 남기지 않는다.
 
 ## 배포 동작
 

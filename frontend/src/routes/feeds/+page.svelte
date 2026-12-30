@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import {
 		addFeed,
 		type Feed,
@@ -13,10 +14,12 @@
 		problemText,
 		removeFeed,
 		resumeFeed,
+		setNotify,
 		timeText
 	} from '#lib/feeds.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { getWebhook } from '#lib/webhook.js';
 	import Plus from '~icons/iconoir/plus';
 	import Refresh from '~icons/iconoir/refresh';
 	import Trash from '~icons/iconoir/trash';
@@ -37,6 +40,10 @@
 	let addError = $state<string>();
 	let notice = $state('');
 	let working = $state<number[]>([]);
+	// The value asked for, while its request runs.
+	let switching = $state<Record<number, boolean>>({});
+	// Unknown until read: the note about connecting shows only when it is certain.
+	let connected = $state<boolean>();
 	let rowErrors = $state<Record<number, { code: string; retry: () => void }>>({});
 	let removing = $state<Feed>();
 	let confirming = $state(false);
@@ -74,6 +81,9 @@
 
 	onMount(() => {
 		void load();
+		void getWebhook(fetch).then((result) => {
+			if (result.ok) connected = result.data.webhook_status === 'ok';
+		});
 		const clock = setInterval(() => (now = Date.now()), 60_000);
 		return () => clearInterval(clock);
 	});
@@ -225,6 +235,30 @@
 		const stopped = feeds?.find(({ id }) => id === feed.id)?.status === 'stopped';
 		await refocus(stopped ? `resume-${feed.id}` : `feed-${feed.id}`);
 	}
+
+	async function notify(feed: Feed, on: boolean) {
+		const { id } = feed;
+		if (id in switching) return;
+		switching[id] = on;
+		delete rowErrors[id];
+		notice = '';
+		const result = await setNotify(fetch, id, on);
+		if (result.ok) {
+			put(result.data);
+		} else {
+			if (signedOut(result.error)) return;
+			if (result.error === 'not_found') {
+				delete switching[id];
+				await drop(id, m.feed_gone());
+				return;
+			}
+			rowErrors[id] = { code: result.error, retry: () => void notify(feed, on) };
+			// The answer may be lost after the change: show what is saved.
+			version++;
+			await load();
+		}
+		delete switching[id];
+	}
 </script>
 
 <svelte:head>
@@ -320,6 +354,14 @@
 		{m.start_discord()}
 	</Button>
 {:else}
+	<p class="text-muted-foreground text-sm">
+		{m.feed_notify_hint()}
+		{#if connected === false}
+			<a href={resolve('/settings')} class="text-primary underline">
+				{m.feed_notify_unconnected()}
+			</a>
+		{/if}
+	</p>
 	<ul class="mt-3 flex flex-col gap-2">
 		{#each feeds as feed (feed.id)}
 			<li id="feed-{feed.id}" tabindex="-1" class="flex min-h-14 items-start gap-2 py-1">
@@ -369,6 +411,10 @@
 						{/if}
 					</div>
 				</div>
+				<Switch
+					aria-label={m.feed_notify_name({ name: name(feed) })}
+					bind:checked={() => switching[feed.id] ?? feed.notify, (on) => void notify(feed, on)}
+				/>
 				<Button
 					id="remove-{feed.id}"
 					variant="ghost"

@@ -4,6 +4,7 @@ import asyncio
 import json
 import ssl
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlencode
 
@@ -28,7 +29,20 @@ class ServiceError(Exception):
     """The message is a classification code, safe to log."""
 
 
-async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    body: bytes
+    retry_after: str | None = None
+
+
+# (url, body) -> the reply to a JSON POST. Redirects are not followed.
+Deliver = Callable[[str, bytes], Awaitable[Reply]]
+
+
+async def _request(
+    url: str, headers: dict[str, str], body: bytes, limit: int = _MAX_RESPONSE
+) -> Reply:
     try:
         async with asyncio.timeout(TIMEOUT_SECONDS):
             async with httpcore.AsyncConnectionPool(ssl_context=_SSL_CONTEXT) as pool:
@@ -41,15 +55,34 @@ async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, byt
                     data = bytearray()
                     async for chunk in response.aiter_stream():
                         data += chunk
-                        if len(data) > _MAX_RESPONSE:
+                        if len(data) > limit:
                             raise ServiceError("too_large")
-                    return response.status, bytes(data)
+                    wait = next(
+                        (
+                            value.decode("ascii", "replace")
+                            for name, value in response.headers
+                            if name.lower() == b"retry-after"
+                        ),
+                        None,
+                    )
+                    return Reply(response.status, bytes(data), wait)
     except TimeoutError as error:
         raise ServiceError("timeout") from error
     except (httpcore.NetworkError, httpcore.ProtocolError) as error:
         raise ServiceError("network") from error
     except httpcore.TimeoutException as error:
         raise ServiceError("timeout") from error
+
+
+async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+    reply = await _request(url, headers, body)
+    return reply.status, reply.body
+
+
+async def post_message(url: str, body: bytes) -> Reply:
+    # The reply echoes the whole message. Failing on its size would send it again.
+    headers = {"Content-Type": "application/json"}
+    return await _request(url, headers, body, limit=256_000)
 
 
 async def verify_turnstile(send: Post, secret: str, token: str, ip: str) -> bool:
@@ -95,3 +128,11 @@ async def send_webhook_check(send: Post, url: str, locale: Locale) -> int:
         url, {"Content-Type": "application/json"}, check_message(locale)
     )
     return status
+
+
+async def send_webhook_message(send: Deliver, url: str, body: bytes) -> Reply:
+    """Post a message of new items. The address is never logged."""
+    if not is_webhook_url(url):
+        raise ServiceError("blocked_url")
+    # Without wait, Discord may accept a message and then drop it without an error.
+    return await send(f"{url}?wait=true", body)

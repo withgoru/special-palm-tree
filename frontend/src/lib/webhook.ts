@@ -7,13 +7,14 @@ import { m } from '#lib/paraglide/messages.js';
 type Fetch = typeof fetch;
 
 export interface Webhook {
-	webhook_status: 'none' | 'ok' | 'invalid';
+	/** unreadable: saved, but the server cannot decrypt it. invalid: Discord refused it. */
+	webhook_status: 'none' | 'ok' | 'invalid' | 'unreadable';
 	/** null: none saved, or the server cannot read it. */
 	webhook_last4: string | null;
 }
 
 const isWebhook = (data: unknown) =>
-	['none', 'ok', 'invalid'].includes((data as Webhook | null)?.webhook_status ?? '');
+	['none', 'ok', 'invalid', 'unreadable'].includes((data as Webhook | null)?.webhook_status ?? '');
 
 const json = (method: string, body: object): RequestInit => ({
 	method,
