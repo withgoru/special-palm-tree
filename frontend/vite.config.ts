@@ -19,7 +19,10 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter({ fallback: 'index.html' })
+			// index.html is the prerendered landing page; other paths get the app shell.
+			adapter: adapter({ fallback: '200.html' }),
+			// Root-relative, so that resolve() gives the same paths while prerendering.
+			paths: { relative: false }
 		})
 	],
 	// Local development: the API of backend/ on the same origin, as in production.

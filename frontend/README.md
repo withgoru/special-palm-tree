@@ -1,6 +1,8 @@
 # frontend
 
-SvelteKit static SPA (no SSR). `npm run dev`, `npm test`, `npm run build`.
+SvelteKit static SPA (no server). Only the landing page `/` is prerendered (`src/routes/+page.ts`);
+it is written to `build/index.html`, and the app shell for every other path to `build/200.html`,
+which the server must serve for paths without a file. `npm run dev`, `npm test`, `npm run build`.
 
 ## Sign-in
 
@@ -11,10 +13,12 @@ to the backend on port 8000.
 ## CSP
 
 SvelteKit boots the app with an inline script whose content changes with every build.
-`npm run build` runs `scripts/write-headers.js`, which hashes it and writes `build/_headers`
+`src/app.html` has one more, which sends signed-in browsers from `/` to `/posts`.
+`npm run build` runs `scripts/write-headers.js`, which hashes those of `index.html` and `200.html`
+and writes `build/_headers`
 (design.md section 7). To keep this working:
 
-- Deploy `build/` as it is, including `_headers`. Do not edit `index.html` after the build.
+- Deploy `build/` as it is, including `_headers`. Do not edit the HTML files after the build.
 - Do not add another CSP elsewhere for static responses without the same hash.
 - `npm run preview` does not apply `_headers`.
 - API responses set their own headers in the backend.

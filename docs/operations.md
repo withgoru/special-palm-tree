@@ -101,6 +101,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 |---|---|---|
 | 배포 | `journalctl -u spt-deploy -e` | `deploy status=ok sha=…` |
 | HTTPS | `curl https://DOMAIN/api/ping` | `{"status":"ok"}`. 브라우저에서 화면이 뜨고 콘솔에 CSP 오류가 없다 |
+| 화면 경로 | `curl https://DOMAIN/`, 브라우저로 `/posts` `/feeds` `/settings` `/login` 직접 열기 | `/` 원본 HTML에 소개 본문이 있고, 나머지는 앱이 뜨며 CSP 오류가 없다 |
 | 주기 작업 | `journalctl -u spt-job -e` | `job status=ok …` |
 | 상태 확인 | `curl -i https://DOMAIN/health` | `200`, 본문 `ok` |
 | 메타데이터 차단 | `sudo -u spt-app curl -m 5 http://169.254.169.254/` (`spt-build`도) | 연결 실패 |
@@ -171,7 +172,7 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
    curl https://DOMAIN/api/config      # {"gtm_id":"GTM-…"}
    ```
 
-8. 주소 뒤에 `/?test=1`을 붙여 열고, 동의 전에는 `googletagmanager.com` 요청이 없고, 동의 뒤에는 보내는 주소에 쿼리, 글 주소, 제목이 없는지 개발자 도구로 확인한다. GTM 미리보기 모드는 CSP에 일부가 막힐 수 있다.
+8. 주소 뒤에 `/posts?test=1`을 붙여 열고, 동의 전에는 `googletagmanager.com` 요청이 없고, 동의 뒤에는 보내는 주소에 쿼리, 글 주소, 제목이 없는지 개발자 도구로 확인한다. GTM 미리보기 모드는 CSP에 일부가 막힐 수 있다.
 
 끄려면 `GTM_ID=`로 비우고 다시 시작한다(이미 열려 있는 화면은 새로 열 때까지 유지된다).
 

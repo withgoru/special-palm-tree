@@ -1,13 +1,24 @@
 <!doctype html>
-<html lang="en">
+<!-- The base locale, which the prerendered page is written in. The app sets it at startup. -->
+<html lang="ko">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="color-scheme" content="light dark" />
 		<meta name="text-scale" content="scale" />
-		<!-- Until a screen sets its own title. -->
-		<title>special-palm-tree</title>
+		<!-- Signed-in visitors skip the landing page before it is painted. The flag is set by
+		     rememberSession (src/lib/auth.ts); the session itself is checked on /posts. -->
+		<script>
+			try {
+				if (location.pathname === '/' && localStorage.getItem('signed-in'))
+					location.replace('/posts');
+			} catch {
+				// Storage is blocked: the app redirects once it has asked the server.
+			}
+		</script>
 		%sveltekit.head%
+		<!-- Until a screen sets its own title. After the head, so that a prerendered title is first. -->
+		<title>special-palm-tree</title>
 	</head>
 	<body>
 		<div style="display: contents">%sveltekit.body%</div>

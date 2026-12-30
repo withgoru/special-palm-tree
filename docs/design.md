@@ -22,7 +22,7 @@
 
 | 역할 | 선택 |
 |---|---|
-| 화면 | SvelteKit 정적 빌드(SSR 없음), shadcn-svelte, Iconoir(`@iconify-json/iconoir`) |
+| 화면 | SvelteKit 정적 빌드(서버 렌더링 없음. 소개 페이지 `/`만 빌드 때 HTML로 만들고 나머지는 SPA), shadcn-svelte, Iconoir(`@iconify-json/iconoir`) |
 | API, 수집, 전송 | FastAPI (uvicorn), Google Compute Engine `e2-micro` VM 1대 (미국 `us-west1`) |
 | HTTPS, 정적 파일 | Caddy (인증서 자동 발급) |
 | DB | VM 디스크의 SQLite (WAL) |
@@ -268,6 +268,7 @@ docs/
 - 서비스는 로그인 셸이 없는 전용 계정으로 돌고 systemd의 격리 옵션을 켠다. 보안 업데이트는 `unattended-upgrades`로 자동 적용하고 필요하면 새벽에 재부팅한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
 - 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
+- 화면 빌드는 `index.html`(소개 페이지, 한국어로 만들고 브라우저에서 언어를 바꾼다)과 `200.html`(앱 셸)을 낸다. Caddy는 파일이 없는 경로에 `200.html`을 준다. CSP는 두 파일의 inline script 해시를 모두 담는다. 로그인한 적이 있는 브라우저는 `localStorage`의 `signed-in` 표시(계정 정보 없음)를 `app.html`의 스크립트가 읽어 `/`를 그리기 전에 `/posts`로 보낸다. 세션 확인은 그대로 API가 한다.
 - 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
 - DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
 - Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
