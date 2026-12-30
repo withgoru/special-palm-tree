@@ -4,7 +4,7 @@
 
 > **확인 안 됨:** 아래 절차는 실제 VM, Google Cloud, Cloudflare 계정에서 실행해 보지 않았다. 다르면 issue #38에 적고 이 문서를 고친다.
 
-`PROJECT_ID`, `BUCKET`, `DOMAIN`은 Owner의 값으로 바꿔 넣는다. 도메인과 비밀값은 repo에 적지 않는다.
+`PROJECT_ID`, `BILLING_ACCOUNT_ID`, `BUCKET`, `DOMAIN`은 Owner의 값으로 바꿔 넣는다. 도메인과 비밀값은 repo에 적지 않는다.
 
 ## 첫 배포 (Owner)
 
@@ -15,6 +15,9 @@
 이 서비스만 쓰는 **전용 프로젝트**를 만든다. 아래 방화벽 규칙 삭제는 같은 네트워크의 다른 VM에도 영향을 준다.
 
 ```bash
+gcloud projects create PROJECT_ID
+gcloud billing accounts list   # 결제 계정 ID 확인
+gcloud billing projects link PROJECT_ID --billing-account=BILLING_ACCOUNT_ID
 gcloud config set project PROJECT_ID
 gcloud services enable compute.googleapis.com storage.googleapis.com iap.googleapis.com
 gcloud iam service-accounts create spt-vm
@@ -88,7 +91,7 @@ sudo nano /etc/spt/backup.env               # BACKUP_BUCKET=BUCKET
 sudo bash /root/spt-src/deploy/install.sh   # 설치
 ```
 
-설치 스크립트는 root로 돈다. 실행 전에 내용을 확인한다. 다시 실행해도 된다.
+설치 스크립트는 root로 돈다. 실행 전에 내용을 확인한다. 다시 실행해도 된다. 설치한 뒤 아래 "로그 보관 기간"을 설정한다.
 
 ### 8. 확인
 
@@ -99,6 +102,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 | 배포 | `journalctl -u spt-deploy -e` | `deploy status=ok sha=…` |
 | HTTPS | `curl https://DOMAIN/api/ping` | `{"status":"ok"}`. 브라우저에서 화면이 뜨고 콘솔에 CSP 오류가 없다 |
 | 주기 작업 | `journalctl -u spt-job -e` | `job status=ok …` |
+| 상태 확인 | `curl -i https://DOMAIN/health` | `200`, 본문 `ok` |
 | 메타데이터 차단 | `sudo -u spt-app curl -m 5 http://169.254.169.254/` (`spt-build`도) | 연결 실패 |
 | 백업 | `sudo systemctl start spt-backup && journalctl -u spt-backup -e` | `backup status=ok object=…` |
 | 버킷 (Cloud Shell) | `gcloud storage ls gs://BUCKET` | 위 객체가 있다 |
@@ -171,6 +175,57 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 전송 결과는 `journalctl -u spt-job`의 `job status=ok …` 줄에 `sent=…`(보낸 메시지 수), `delivery_error=…`(`http_429`, `http_404`, `timeout` 등)로 남는다. 주소는 남기지 않는다.
 
+## 로그 보관 기간 (Owner)
+
+서버 로그는 systemd journal에 쌓인다. 앱 로그에는 주소를 남기지 않고 접근 로그도 끄지만, Caddy의 오류 로그에는 접속 IP가 들어갈 수 있다. journal의 기본 설정은 용량만 제한하므로, 화면 안내("최대 30일")에 맞게 VM에서 한 번 설정한다. `install.sh`는 이 설정을 하지 않으며, VM을 새로 만들면 다시 한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
+
+```bash
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=29day\nMaxFileSec=1day\nForwardToSyslog=no\n' |
+  sudo tee /etc/systemd/journald.conf.d/spt.conf
+sudo systemctl restart systemd-journald
+sudo journalctl --rotate --vacuum-time=29d
+ls /var/log/syslog /var/log/auth.log 2>/dev/null
+```
+
+마지막 명령에 파일이 나오면 rsyslog가 따로 로그를 쌓는 것이다. `sudo apt-get purge -y rsyslog` 뒤에 그 파일들(`/var/log/syslog*`, `/var/log/auth.log*`)을 지운다.
+
+## 외부 감시 (Owner)
+
+`GET /health`는 로그인 없이, 마지막 수집 작업이 끝까지 돈 지 1시간 이내면 `200`과 본문 `ok`, 아니면 `503`과 `stale`을 돌려준다(DB를 읽지 못해도 `503`). 첫 배포 직후 작업이 한 번 돌기 전에도 `503`이다. 개별 피드 수집 실패와 Discord 전송 실패는 여기에 드러나지 않는다.
+
+예: [UptimeRobot](https://uptimerobot.com/) 무료 플랜(2026-12 검색 기준: monitor 50개, 5분 간격, 메일 알림. 가입할 때 [약관](https://uptimerobot.com/terms/)과 요금표를 다시 확인한다).
+
+1. 가입하고 메일 주소를 인증한다. 알림 받을 주소가 alert contact에 있는지 확인한다.
+2. monitor 추가 → 종류 **Keyword**, URL `https://DOMAIN/health`, 키워드 `ok`, "키워드가 **없으면** 알림", 간격 5분, 알림 연락처 선택. 무료 플랜에서 Keyword를 고를 수 없으면 HTTP(s) 종류로 만든다(`503`이면 알림).
+3. 알림 시험: VM에서 `sudo systemctl stop spt-api`를 실행하고 알림 메일을 확인한 뒤 `sudo systemctl start spt-api`를 실행한다.
+
+`stale` 알림까지 시험하려면 `sudo systemctl stop spt-job.timer`를 1시간 넘게 둔 뒤 다시 `start`한다.
+
+## 장애 대응
+
+| 증상 | 확인 (VM) | 조치 |
+|---|---|---|
+| 접속 자체가 안 됨 | 콘솔의 VM 상태, `systemctl status caddy`, DNS `A` 레코드 | VM을 시작하거나 `sudo systemctl restart caddy` |
+| `502` | `journalctl -u spt-api -e` | `sudo systemctl restart spt-api`. 직전 배포 뒤라면 "롤백" |
+| `/health`가 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-job -e`, `df -h /` | 타이머가 없으면 `sudo systemctl start spt-job.timer`. 직전 배포 뒤라면 "롤백" |
+| 배포가 안 됨 | `journalctl -u spt-deploy -e` | "배포 동작" |
+| 백업 실패 | `journalctl -u spt-backup -e` | 버킷 이름과 권한을 확인하고 `sudo systemctl start spt-backup` |
+| DB 손상 | `sudo -u spt-app sqlite3 /var/lib/spt/app.db 'PRAGMA integrity_check'` | "복구" |
+
+백업 실패는 `/health`에 드러나지 않는다. 가끔 `gcloud storage ls gs://BUCKET`으로 최근 객체가 있는지 본다.
+
+## secret 목록과 교체
+
+모두 VM의 `/etc/spt/secrets.env`에 있고 VM 밖에도 보관한다. 고친 뒤 `sudo systemctl restart spt-api`를 실행한다(작업은 실행할 때마다 새로 읽는다). GitHub에는 secret을 두지 않고, 백업 업로드는 VM 서비스 계정을 써서 키 파일이 없다.
+
+| 이름 | 교체 방법 | 영향 |
+|---|---|---|
+| `AUTH_SECRET` | `openssl rand -hex 32` | 보낸 코드 무효, 발송 제한 계산 초기화. 세션 유지 |
+| `RESEND_API_KEY` | Resend에서 새 키 → 교체 → 이전 키 삭제 | 교체 전에 지우면 메일 발송 실패 |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile 위젯에서 교체(rotate) | 반영 전까지 코드 요청이 실패할 수 있다 |
+| `WEBHOOK_KEY` | `openssl rand -hex 32` (유출됐을 때만) | 저장한 webhook을 모두 다시 저장해야 한다 |
+
 ## 배포 동작
 
 - `spt-deploy.timer`가 5분마다 `main`을 확인한다. GitHub Actions의 `backend`, `frontend` 검사가 모두 성공한 커밋만 배포한다. 다른 앱의 검사는 보지 않는다. CI의 job 이름을 바꾸면 `deploy.py`의 `REQUIRED_CHECKS`도 바꾸고 다시 설치한다.
@@ -206,7 +261,14 @@ Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 �
 
 ## 복구
 
-VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
+VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 임시 DB로 로컬에서 시험했고, `gcloud`, `sudo`, `systemctl` 부분과 실제 백업으로 하는 복구는 **확인 안 됨**이다. 다른 사람을 초대하기 전에 Owner가 한 번 시험한다.
+
+복구하면 백업 뒤의 변경이 사라진다(최대 하루치). 그대로 두면 생기는 문제와 아래 절차가 하는 일:
+
+- 백업 뒤에 삭제한 계정이 되살아난다 → 다시 삭제한다.
+- ID 카운터(`sqlite_sequence`)도 되돌아가 계정·피드·글 ID가 다시 쓰일 수 있다. 다시 쓰인 계정 ID가 `deleted_accounts`에 있으면 다음 복구 때 새 계정이 지워진다 → 카운터를 복구 전 값으로 올린다.
+- 로그아웃한 세션이 되살아난다 → 세션을 모두 지운다(모두 다시 로그인).
+- 백업 뒤에 보낸 글이 Discord로 한 번 더 갈 수 있다. 백업 뒤에 뺀 초대는 다시 생기니 확인한다.
 
 1. Cloud Shell:
 
@@ -214,13 +276,29 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
    gcloud storage ls gs://BUCKET
    gcloud storage cp gs://BUCKET/app-시각.db.gz .
    gcloud compute scp app-시각.db.gz spt:~ --zone=us-west1-b --tunnel-through-iap
+   rm app-시각.db.gz   # Cloud Shell에 사본을 남기지 않는다
    ```
 
-2. VM: 서비스를 멈추고, 지금 DB가 읽히면 삭제한 계정 목록을 **복구 전에** 내보낸다.
+2. VM: 서비스를 멈추고, 지금 DB가 읽히면 삭제한 계정 목록과 ID 카운터를 **복구 전에** 내보낸다.
 
    ```bash
    sudo systemctl stop spt-deploy.timer spt-job.timer spt-backup.timer spt-deploy spt-job spt-api
-   sudo -u spt-app sqlite3 /var/lib/spt/app.db "SELECT 'INSERT OR IGNORE INTO deleted_accounts VALUES(' || user_id || ',' || deleted_at || ');' FROM deleted_accounts" > deleted.sql
+   sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db "
+     SELECT printf('INSERT OR IGNORE INTO deleted_accounts VALUES (%d, %d);', user_id, deleted_at) FROM deleted_accounts;
+     SELECT printf('INSERT INTO sqlite_sequence (name, seq) SELECT %Q, 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = %Q);', name, name) FROM sqlite_sequence;
+     SELECT printf('UPDATE sqlite_sequence SET seq = max(seq, %d) WHERE name = %Q;', seq, name) FROM sqlite_sequence;
+   " > deleted.sql
+   ```
+
+   명령이 실패하면(DB 손상, 디스크 손실) `deleted.sql` 대신 아래를 만든다. 카운터를 넉넉히 건너뛰어 ID 재사용을 막는다. 새 VM은 `deploy status=ok`가 나온 뒤(마이그레이션에 필요하다) 위의 `systemctl stop`부터 한다.
+
+   ```bash
+   cat > deleted.sql <<'SQL'
+   INSERT INTO sqlite_sequence (name, seq) SELECT 'users', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'users');
+   INSERT INTO sqlite_sequence (name, seq) SELECT 'feeds', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'feeds');
+   INSERT INTO sqlite_sequence (name, seq) SELECT 'items', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'items');
+   UPDATE sqlite_sequence SET seq = seq + 1000000 WHERE name IN ('users', 'feeds', 'items');
+   SQL
    ```
 
 3. 바꿔 넣고 마이그레이션을 적용한다.
@@ -232,18 +310,44 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
    sudo -u spt-app env DATABASE_PATH=/var/lib/spt/app.db /opt/spt/current/backend/.venv/bin/python -B /opt/spt/current/backend/src/migrate.py
    ```
 
-4. 삭제했던 계정을 다시 삭제하고 서비스를 시작한다. `deleted.sql`을 만들지 못했으면(디스크 손실) 백업 뒤에 삭제한 계정을 직접 지운다.
+4. 삭제했던 계정을 다시 삭제하고 서비스를 시작한다.
 
    ```bash
-   { echo 'PRAGMA foreign_keys = ON;'; cat deleted.sql
+   { echo 'PRAGMA foreign_keys = ON;'; echo 'BEGIN;'; cat deleted.sql
      echo 'DELETE FROM invites WHERE email IN (SELECT email FROM users WHERE id IN (SELECT user_id FROM deleted_accounts));'
      echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
+     echo 'DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);'
+     echo 'DELETE FROM sessions;'
+     echo 'COMMIT;'
    } | sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db
    rm app-시각.db deleted.sql
    sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
    ```
 
-VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. `AUTH_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`, `WEBHOOK_KEY`가 여기에 있다("로그인 설정", "Discord webhook 암호화 키").
+   작업이 한 번 돈 뒤 `curl https://DOMAIN/health`가 `ok`인지 확인한다.
+
+**삭제 목록을 잃은 경우:** 백업 뒤에 삭제한 계정은 알 수 있는 주소를 직접 지운다(`sudo -u spt-app sqlite3 /var/lib/spt/app.db`).
+
+```sql
+PRAGMA foreign_keys = ON;
+DELETE FROM invites WHERE email = lower(trim('주소'));
+DELETE FROM users WHERE email = lower(trim('주소'));
+DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);
+```
+
+**계정 삭제 기능(#26)은 아직 없다.** 그래서 지금 `deleted_accounts`는 비어 있고, 실제 삭제를 거친 재삭제는 시험하지 않았다. #26은 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`를 남겨야 하고, 만든 뒤 "백업 → 계정 삭제 → 복구 → 재삭제"를 다시 시험한다.
+
+VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다("secret 목록과 교체").
+
+## 보관 기간
+
+| 대상 | 기간 | 근거 |
+|---|---|---|
+| 백업(버킷) | 29일 뒤 삭제(처리 지연 포함 최대 30일) | "백업 버킷"의 수명 주기 규칙, soft delete 끔 |
+| 배포 전 DB 사본 | 최대 29일 | `deploy/lib/deploy.py`의 `DB_COPY_MAX_AGE` (배포 타이머가 켜져 있을 때) |
+| 서버 로그 | 최대 30일 | "로그 보관 기간"의 VM 설정 (설정하지 않으면 기간 제한 없음) |
+
+버킷 설정은 `gcloud storage buckets describe gs://BUCKET`으로 확인한다. Resend, Cloudflare 등 외부 서비스가 남기는 로그는 각 서비스의 정책을 따른다.
 
 ## 로컬 실행
 

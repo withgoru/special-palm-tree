@@ -369,3 +369,10 @@ def record_collected(con: sqlite3.Connection, now: int) -> None:
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         (COLLECTED_AT, str(now)),
     )
+
+
+def last_collected(con: sqlite3.Connection) -> int | None:
+    row = con.execute(
+        "SELECT value FROM app_state WHERE key = ?", (COLLECTED_AT,)
+    ).fetchone()
+    return None if row is None else int(row[0])
