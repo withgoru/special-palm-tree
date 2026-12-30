@@ -78,7 +78,9 @@ class World:
     async def send(self, url: str, body: bytes) -> Reply:
         payload = json.loads(body)
         assert payload["allowed_mentions"] == {"parse": []}
-        self.sent.append((url, [embed["title"] for embed in payload["embeds"]]))
+        assert url.endswith("?wait=true")
+        address = url.removesuffix("?wait=true")
+        self.sent.append((address, [embed["title"] for embed in payload["embeds"]]))
         self.during()
         if isinstance(self.answer, Exception):
             raise self.answer
@@ -468,3 +470,15 @@ def test_only_well_formed_links_are_sent(url: str, expected: str | None) -> None
     (embed,) = json.loads(message([Post(url, "", "", "")], "ko"))["embeds"]
     assert embed.get("url") == expected
     assert embed["title"] == "제목 없음"
+
+
+def test_429_moves_the_items_behind_others(world: World) -> None:
+    subscribed(world)
+    world.collect("a")
+    world.answer = Reply(429, b'{"retry_after": 600}')
+    world.run()
+
+    assert world.sql(
+        "SELECT next_attempt_at = users.webhook_blocked_until "
+        "FROM deliveries JOIN users ON users.id = deliveries.user_id"
+    ) == [(1,)]

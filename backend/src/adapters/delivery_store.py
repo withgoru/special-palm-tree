@@ -186,12 +186,19 @@ def block(
 ) -> None:
     """A 429. It is not counted, and a webhook saved meanwhile is not held back."""
     with write(con):
-        con.execute(
+        held = con.execute(
             "UPDATE users SET webhook_blocked_until = ? "
             "WHERE id = ? AND webhook_enc IS ?",
             (until, to.user_id, to.webhook_enc),
         )
         _unclaim(con, to.user_id, rows)
+        # Back of the line, so a user who is often limited does not starve others.
+        if held.rowcount:
+            con.executemany(
+                "UPDATE deliveries SET next_attempt_at = ? "
+                "WHERE user_id = ? AND item_id = ? AND status = 'pending'",
+                [(until, to.user_id, row.item_id) for row in rows],
+            )
 
 
 def invalidate(con: sqlite3.Connection, to: Candidate, rows: list[Claimed]) -> bool:

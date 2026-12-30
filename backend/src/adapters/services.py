@@ -40,7 +40,9 @@ class Reply:
 Deliver = Callable[[str, bytes], Awaitable[Reply]]
 
 
-async def _request(url: str, headers: dict[str, str], body: bytes) -> Reply:
+async def _request(
+    url: str, headers: dict[str, str], body: bytes, limit: int = _MAX_RESPONSE
+) -> Reply:
     try:
         async with asyncio.timeout(TIMEOUT_SECONDS):
             async with httpcore.AsyncConnectionPool(ssl_context=_SSL_CONTEXT) as pool:
@@ -53,7 +55,7 @@ async def _request(url: str, headers: dict[str, str], body: bytes) -> Reply:
                     data = bytearray()
                     async for chunk in response.aiter_stream():
                         data += chunk
-                        if len(data) > _MAX_RESPONSE:
+                        if len(data) > limit:
                             raise ServiceError("too_large")
                     wait = next(
                         (
@@ -78,7 +80,9 @@ async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, byt
 
 
 async def post_message(url: str, body: bytes) -> Reply:
-    return await _request(url, {"Content-Type": "application/json"}, body)
+    # The reply echoes the whole message. Failing on its size would send it again.
+    headers = {"Content-Type": "application/json"}
+    return await _request(url, headers, body, limit=256_000)
 
 
 async def verify_turnstile(send: Post, secret: str, token: str, ip: str) -> bool:
@@ -130,4 +134,5 @@ async def send_webhook_message(send: Deliver, url: str, body: bytes) -> Reply:
     """Post a message of new items. The address is never logged."""
     if not is_webhook_url(url):
         raise ServiceError("blocked_url")
-    return await send(url, body)
+    # Without wait, Discord may accept a message and then drop it without an error.
+    return await send(f"{url}?wait=true", body)
