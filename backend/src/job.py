@@ -11,6 +11,7 @@ from adapters.collect import collect_due
 from adapters.config import Settings, load_settings
 from adapters.delivery import deliver_due
 from adapters.http import fetch_page
+from adapters.retention import clean_up
 from adapters.services import Deliver, post_message
 from core.fetch import ConditionalFetch
 
@@ -28,7 +29,10 @@ async def work(
     send: Deliver,
     now: Callable[[], int] = _now,
 ) -> str:
-    """Send first, then collect, so that a failed collection does not stop sends."""
+    """Send first, then collect, so that a failed collection does not stop sends.
+
+    The cleanup comes last, so that what is still to be sent goes out first.
+    """
     started = now()
     try:
         delivered = await deliver_due(
@@ -38,7 +42,12 @@ async def work(
         log.error("delivery status=error error=%s", type(error).__name__)
         delivered = " delivery_error=failed"
     collected = await collect_due(settings.database_path, fetch, now, started)
-    return collected + delivered
+    try:
+        cleaned = clean_up(settings.database_path, now)
+    except Exception as error:
+        log.error("cleanup status=error error=%s", type(error).__name__)
+        cleaned = " cleanup_error=failed"
+    return collected + delivered + cleaned
 
 
 def run(settings: Settings) -> str:
