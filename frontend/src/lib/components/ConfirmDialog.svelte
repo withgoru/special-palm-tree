@@ -9,6 +9,7 @@
 		title,
 		description,
 		action,
+		variant = 'destructive',
 		onconfirm,
 		oncancel,
 		onclosed
@@ -17,6 +18,8 @@
 		title: string;
 		description: string;
 		action: string;
+		/** default: for an action that removes nothing. */
+		variant?: 'default' | 'destructive';
 		onconfirm: () => void;
 		oncancel: () => void;
 		/** Where the focus goes once the dialog has closed. */
@@ -45,7 +48,7 @@
 					{m.cancel()}
 				</AlertDialog.Cancel>
 				<AlertDialog.Action
-					class={buttonVariants({ variant: 'destructive', class: 'min-h-11' })}
+					class={buttonVariants({ variant, class: 'min-h-11' })}
 					onclick={onconfirm}
 				>
 					{action}

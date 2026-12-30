@@ -17,7 +17,7 @@ export interface Feed {
 /** error is the code of the API, or '' when there was no usable answer. */
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function call<T>(
+export async function call<T>(
 	fetcher: Fetch,
 	path: string,
 	valid: (data: unknown) => boolean,

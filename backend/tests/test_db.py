@@ -39,7 +39,11 @@ def test_every_connection_has_the_pragmas(tmp_path: Path) -> None:
 def test_real_migrations_apply_once(tmp_path: Path) -> None:
     path = tmp_path / "app.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == ["0001_init.sql", "0002_schema.sql"]
+        assert migrate(con) == [
+            "0001_init.sql",
+            "0002_schema.sql",
+            "0003_item_list.sql",
+        ]
     with closing(connect(path)) as con:
         assert migrate(con) == []
         assert "users" in tables(con)

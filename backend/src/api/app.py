@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from adapters.config import Settings, load_settings
 from adapters.http import fetch_page
 from adapters.services import Post, post
-from api import auth, feeds, me
+from api import auth, feeds, items, me
 from api.deps import ApiError, Context
 from core.fetch import Fetch
 from core.origin import is_own_origin
@@ -65,6 +65,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(feeds.router)
+    app.include_router(items.router)
     return app
 
 

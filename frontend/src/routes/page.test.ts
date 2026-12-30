@@ -14,6 +14,6 @@ describe('pages', () => {
 		const { body } = render(Page);
 
 		expect(body.match(/<h1[\s>]/g)).toHaveLength(1);
-		expect(body).toContain(`<h1>${heading}</h1>`);
+		expect(body).toMatch(new RegExp(`<h1[^>]*>${heading}</h1>`));
 	});
 });
