@@ -72,7 +72,7 @@ docs/
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
 | `app_state` | `key`, `value` (마지막 수집 cron 성공, 백업 업로드, 보관 정리 시각) |
-| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 백업 보관 기간이 지나면 지운다) |
+| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 60일이 지나면 지운다) |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |

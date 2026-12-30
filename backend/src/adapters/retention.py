@@ -28,7 +28,7 @@ CLEANED_AT = "cleaned_at"
 # Only posts: a saved item has no feed_id. Takes the two cutoffs and the batch size.
 # A feed without subscribers does not count as read by all of them.
 _OLD_POSTS = (
-    "SELECT id FROM items WHERE feed_id IS NOT NULL "
+    "SELECT id FROM items WHERE feed_id IN (SELECT id FROM feeds) "
     "AND (url <> '' OR title <> '' OR summary <> '') "
     "AND created_at <= ? AND (created_at <= ? OR ("
     "EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.feed_id = items.feed_id) "
