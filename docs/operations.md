@@ -2,7 +2,7 @@
 
 서비스는 Google Compute Engine `e2-micro` VM 1대에서 돈다([design.md](design.md) 2·4·8절). 설치 파일은 [deploy/](../deploy/)다.
 
-> **확인 안 됨:** 아래 절차는 실제 VM, Google Cloud, Cloudflare 계정에서 실행해 보지 않았다. 다르면 issue #38에 적고 이 문서를 고친다.
+> **확인 안 됨:** 따로 적은 것을 빼고, 아래 절차는 실제 VM, Google Cloud, Cloudflare 계정에서 실행해 보지 않았다. 다르면 issue에 적고 이 문서를 고친다.
 
 `PROJECT_ID`, `BILLING_ACCOUNT_ID`, `BUCKET`, `DOMAIN`은 Owner의 값으로 바꿔 넣는다. 도메인과 비밀값은 repo에 적지 않는다.
 
@@ -384,7 +384,7 @@ DELETE FROM users WHERE email = lower(trim('주소'));
 DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);
 ```
 
-계정 삭제(`DELETE /api/me`)는 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`와 시각을 남긴다. "백업 → 계정 삭제 → 목록 내보내기 → 복구 → 재삭제"는 두 사용자를 둔 임시 DB에서 2단계의 내보내기 SQL과 4단계의 SQL을 로컬로 실행해 확인했다(세션을 빼고 모든 표가 삭제 직후와 같았다). 실제 VM과 백업에서는 위의 2026-12-30 시험으로 확인했다.
+계정 삭제(`DELETE /api/me`)는 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`와 시각을 남긴다. "백업 → 계정 삭제 → 목록 내보내기 → 복구 → 재삭제"는 두 사용자를 둔 임시 DB에서 2단계의 내보내기 SQL과 4단계의 SQL을 로컬로 실행해 확인했다(세션을 빼고 모든 표가 삭제 직후와 같았다). 실제 VM과 백업의 2026-12-30 시험에서는 삭제한 계정이 되살아나지 않는 것을 확인했다(표 전체는 비교하지 않았다).
 
 VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다("secret 목록과 교체").
 
