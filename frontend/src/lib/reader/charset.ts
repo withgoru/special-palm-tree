@@ -24,7 +24,7 @@ function declared(bytes: Uint8Array) {
 		.replace(/<!--[\s\S]*?(-->|$)/g, '');
 	// [^<>]: a tag that is never closed is not searched again from every "<meta".
 	for (const [tag] of head.matchAll(/<meta\b[^<>]*>/gi)) {
-		const name = /\bcharset\s*=\s*["']?\s*([A-Za-z0-9_:-]{1,40})/i.exec(tag)?.[1];
+		const name = /\bcharset\s*=\s*(?:["']\s*)?([A-Za-z0-9_:-]{1,40})/i.exec(tag)?.[1];
 		// A document whose <meta> could be read as ASCII is not UTF-16.
 		if (name) return /^utf-?16/i.test(name) ? 'utf-8' : name;
 	}

@@ -44,4 +44,11 @@ describe('charsetOf', () => {
 
 		expect(performance.now() - start).toBeLessThan(1000);
 	});
+
+	it('does not slow down on a long run of spaces in a declaration', () => {
+		const start = performance.now();
+		charsetOf(ascii(`<meta charset=${' '.repeat(65_000)}>`));
+
+		expect(performance.now() - start).toBeLessThan(1000);
+	});
 });

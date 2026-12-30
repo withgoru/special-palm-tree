@@ -80,7 +80,8 @@ export function toBlocks(root: Node) {
 		const text = buffer;
 		buffer = '';
 		if (kind === 'pre') {
-			add(kind, text.replace(/^\n+|\s+$/g, ''));
+			// Not /\s+$/, which takes quadratic time on a long run of spaces before other text.
+			add(kind, text.replace(/^\n+/, '').trimEnd());
 			return;
 		}
 		// A newline stands for <br>: two in a row end a paragraph, one stays.
@@ -132,88 +133,103 @@ export function toBlocks(root: Node) {
 	return { blocks, truncated };
 }
 
-// Elements that the parser reopens in every paragraph until they are closed.
-const REOPENED = new Set('a b big code em font i nobr s small strike strong tt u'.split(' '));
-// Elements that stay open for no other: they have no content, or the next one closes them.
-const NOT_NESTING = new Set(
-	'area base body br caption col colgroup dd dt embed head hr html img input li link meta optgroup option p param rp rt source tbody td tfoot th thead tr track wbr'.split(
-		' '
-	)
-);
-const MAX_TAGS = 30_000;
-const MAX_NESTED = 500;
-const MAX_COPIES = 100_000;
+// Characters times their depth: Readability reads the text again for each element around it.
+const MAX_TEXT_DEPTH = 30_000_000;
+const MAX_PARSE_MS = 1_500;
+// Small, so that what one piece of the source can do before the next check is bounded.
+const CHUNK = 256;
+// The depths are added up again after this many new elements.
+const DEPTH_STEP = 250;
 const MAX_ATTRIBUTES = 1_000;
+const MAX_VALUE = 1_000;
 
-/** Whether one tag has more attributes than the parser handles quickly. */
-function manyAttributes(tag: string) {
-	// No shorter tag can hold that many.
-	if (tag.length < 2 * MAX_ATTRIBUTES) return false;
-	return tag.replace(/"[^"]*"|'[^']*'/g, '""').split(/[\s/]+/).length > MAX_ATTRIBUTES;
+/** Whether the depths of all elements add up to more than MAX_DEPTH_SUM. */
+function tooDeep(root: Element) {
+	let depths = 0;
+	let depth = 0;
+	let element: Element | null = root;
+	// In document order, without recursion.
+	while (element && depths <= MAX_DEPTH_SUM) {
+		depths += depth;
+		if (element.firstElementChild) {
+			element = element.firstElementChild;
+			depth++;
+			continue;
+		}
+		while (element && element !== root && !element.nextElementSibling) {
+			element = element.parentElement;
+			depth--;
+		}
+		element = element === root ? null : (element?.nextElementSibling ?? null);
+	}
+	return depths > MAX_DEPTH_SUM;
 }
 
 /**
- * Whether the source would keep the parser busy for too long. Parsing cannot be stopped, so this
- * looks at the text before it, roughly: at the number of tags and of the attributes of one, at how
- * deeply elements are left open, and at open formatting elements, which the parser copies into each
- * following paragraph (a small page then becomes millions of nodes).
+ * The source as a document that runs no script and loads nothing, like one of DOMParser. It is
+ * written piece by piece, so that the browser's own parser can be stopped: once the document has
+ * too many or too deeply nested elements, or takes too long. Looking at the source beforehand
+ * would need a second parser that reads it exactly as this one does.
  */
-export function tooComplex(html: string) {
-	let tags = 0;
-	let nested = 0;
-	let formatting = 0;
-	let copies = 0;
-	const open = new Map<string, number>();
-	// Comments and the text of scripts and styles hold no tags. Attribute values may hold ">".
-	const token =
-		/<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title)\b[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^"'>])*/gi;
-	for (const match of html.matchAll(token)) {
-		const [source, , slash, name] = match;
-		if (!name) continue;
-		if (!slash && (++tags > MAX_TAGS || manyAttributes(source))) return true;
-		const tag = name.toLowerCase();
-		if (!REOPENED.has(tag)) {
-			// At worst, this tag makes the parser copy every element that is still open.
-			copies += formatting;
-			if (copies > MAX_COPIES) return true;
+function parseHtml(html: string) {
+	const parsed = document.implementation.createHTMLDocument('');
+	parsed.open();
+	const elements = parsed.getElementsByTagName('*');
+	const start = performance.now();
+	let checked = 0;
+	for (let at = 0; at < html.length; at += CHUNK) {
+		parsed.write(html.slice(at, at + CHUNK));
+		let deep = false;
+		if (elements.length - checked >= DEPTH_STEP) {
+			checked = elements.length;
+			deep = tooDeep(parsed.documentElement);
 		}
-		// "<path />" of an icon leaves nothing open.
-		if (NOT_NESTING.has(tag) || source.endsWith('/')) continue;
-		const count = open.get(tag) ?? 0;
-		if (!slash) {
-			open.set(tag, count + 1);
-			if (REOPENED.has(tag)) formatting++;
-			if (++nested > MAX_NESTED) return true;
-		} else if (count > 0) {
-			open.set(tag, count - 1);
-			if (REOPENED.has(tag)) formatting--;
-			nested--;
+		if (deep || elements.length > MAX_ELEMENTS || performance.now() - start > MAX_PARSE_MS) {
+			throw new ExtractError('too_many_elements');
 		}
 	}
-	return false;
-}
-
-/** Whether the document has too many elements, or nests them too deeply. */
-function tooLarge(document: Document) {
-	const elements = document.getElementsByTagName('*');
-	if (elements.length > MAX_ELEMENTS) return true;
-	let depths = 0;
-	for (const element of elements) {
-		for (let up = element.parentElement; up; up = up.parentElement) depths++;
-		if (depths > MAX_DEPTH_SUM) return true;
+	parsed.close();
+	if (elements.length > MAX_ELEMENTS || tooDeep(parsed.documentElement)) {
+		throw new ExtractError('too_many_elements');
 	}
-	return false;
+	return parsed;
 }
 
-const parseHtml = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+/**
+ * Bounds what Readability reads with patterns and copies one by one: some of them take quadratic
+ * time on a long value.
+ */
+function shorten(parsed: Document) {
+	let work = 0;
+	for (const element of parsed.getElementsByTagName('*')) {
+		if (element.attributes.length > MAX_ATTRIBUTES) {
+			throw new ExtractError('too_many_elements');
+		}
+		for (const attribute of element.attributes) {
+			if (attribute.value.length > MAX_VALUE) {
+				attribute.value = attribute.value.slice(0, MAX_VALUE);
+			}
+		}
+		let chars = 0;
+		for (const child of element.childNodes) {
+			if (child.nodeType === 3) chars += child.nodeValue!.length;
+		}
+		for (let up: Element | null = element; chars && up; up = up.parentElement) work += chars;
+		if (work > MAX_TEXT_DEPTH) throw new ExtractError('too_many_elements');
+		if (element.localName === 'title' && (element.textContent?.length ?? 0) > MAX_VALUE) {
+			element.textContent = element.textContent!.slice(0, MAX_VALUE);
+		}
+	}
+}
 
-export function extract(bytes: Uint8Array, charset?: string, parse = parseHtml): Article {
-	const html = decode(bytes, charset);
-	if (tooComplex(html)) throw new ExtractError('too_many_elements');
-	const document = parse(html);
-	if (tooLarge(document)) throw new ExtractError('too_many_elements');
-	// The element itself instead of its HTML.
-	const result = new Readability<Node>(document, { serializer: (node) => node }).parse();
+export function extract(bytes: Uint8Array, charset?: string): Article {
+	const parsed = parseHtml(decode(bytes, charset));
+	shorten(parsed);
+	// The element itself instead of its HTML. JSON-LD is not needed for the title and the text.
+	const result = new Readability<Node>(parsed, {
+		serializer: (node) => node,
+		disableJSONLD: true
+	}).parse();
 	if (!result?.content) throw new ExtractError('not_readable');
 	const { blocks, truncated } = toBlocks(result.content);
 	if (blocks.length === 0) throw new ExtractError('not_readable');
