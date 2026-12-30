@@ -297,7 +297,7 @@ Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 �
 
 ## 복구
 
-VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 임시 DB로 로컬에서 시험했고, `gcloud`, `sudo`, `systemctl` 부분과 실제 백업으로 하는 복구는 **확인 안 됨**이다. 다른 사람을 초대하기 전에 Owner가 한 번 시험한다.
+VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. 2026-12-30에 Owner가 실제 VM과 백업으로 1~4단계를 한 번 시험했다(시험 계정을 만들고 백업한 뒤 삭제하고 복구: 삭제한 계정은 되살아나지 않았고, `/health`, 새 백업, 로그인, 데이터가 정상이었다). 새 VM, 손상된 DB, 삭제 목록을 잃은 경우는 **확인 안 됨**이다.
 
 복구하면 백업 뒤의 변경이 사라진다(최대 하루치). 그대로 두면 생기는 문제와 아래 절차가 하는 일:
 
@@ -306,7 +306,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 
 - 로그아웃한 세션이 되살아난다 → 세션을 모두 지운다(모두 다시 로그인).
 - 백업 뒤에 보낸 글이 Discord로 한 번 더 갈 수 있다. 백업 뒤에 뺀 초대는 다시 생기니 확인한다.
 
-1. Cloud Shell:
+1. Cloud Shell(VM 안에서 실행하면 VM 서비스 계정이라 `403`이 난다. `exit`로 나온다):
 
    ```bash
    gcloud storage ls gs://BUCKET
@@ -384,7 +384,7 @@ DELETE FROM users WHERE email = lower(trim('주소'));
 DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);
 ```
 
-계정 삭제(`DELETE /api/me`)는 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`와 시각을 남긴다. "백업 → 계정 삭제 → 목록 내보내기 → 복구 → 재삭제"는 두 사용자를 둔 임시 DB에서 2단계의 내보내기 SQL과 4단계의 SQL을 로컬로 실행해 확인했다(세션을 빼고 모든 표가 삭제 직후와 같았다). 3단계와 실제 VM·백업에서는 **확인 안 됨**이다.
+계정 삭제(`DELETE /api/me`)는 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`와 시각을 남긴다. "백업 → 계정 삭제 → 목록 내보내기 → 복구 → 재삭제"는 두 사용자를 둔 임시 DB에서 2단계의 내보내기 SQL과 4단계의 SQL을 로컬로 실행해 확인했다(세션을 빼고 모든 표가 삭제 직후와 같았다). 실제 VM과 백업에서는 위의 2026-12-30 시험으로 확인했다.
 
 VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다("secret 목록과 교체").
 
