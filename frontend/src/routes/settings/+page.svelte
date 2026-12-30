@@ -352,6 +352,7 @@
 	description={m.account_delete_body()}
 	action={m.account_delete()}
 	disabled={!phraseTyped || leaving}
+	busy={leaving}
 	onconfirm={destroy}
 	oncancel={closeDelete}
 	onclosed={() => deleteButton?.focus()}

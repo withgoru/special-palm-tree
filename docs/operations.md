@@ -336,7 +336,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 
    (
      set -eo pipefail
      test -f deleted.sql
-     { echo 'PRAGMA foreign_keys = ON;'; echo 'BEGIN;'; cat deleted.sql
+     { echo 'PRAGMA foreign_keys = ON;'; echo 'PRAGMA secure_delete = ON;'; echo 'BEGIN;'; cat deleted.sql
        echo 'DELETE FROM invites WHERE email IN (SELECT email FROM users WHERE id IN (SELECT user_id FROM deleted_accounts));'
        echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
        echo 'DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);'
