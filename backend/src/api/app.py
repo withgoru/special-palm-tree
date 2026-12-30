@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from adapters.config import Settings, load_settings
 from adapters.db import connect
-from adapters.feed_store import last_collected
+from adapters.feed_store import last_backed_up, last_collected
 from adapters.http import fetch_page
 from adapters.services import Post, post
 from api import auth, feeds, items, me
@@ -31,19 +31,33 @@ async def ping() -> dict[str, str]:
 
 # Collection runs every minute; the monitor hears of it after an hour without one.
 STALE_AFTER = 3600
+# Backups run daily, so this is one missed run.
+BACKUP_STALE_AFTER = 36 * 3600
+
+
+def _freshness(
+    ctx: Context, read: Callable[[sqlite3.Connection], int | None], limit: int
+) -> PlainTextResponse:
+    try:
+        with closing(connect(ctx.settings.database_path)) as con:
+            at = read(con)
+    except sqlite3.Error, ValueError:
+        at = None
+    if at is None or ctx.now() - at > limit:
+        return PlainTextResponse("stale", status_code=503)
+    return PlainTextResponse("ok")
+
+
+# Separate from /health so that the two alerts differ.
+@router.api_route("/health/backup", methods=["GET", "HEAD"])
+def backup_health(ctx: Ctx) -> PlainTextResponse:
+    return _freshness(ctx, last_backed_up, BACKUP_STALE_AFTER)
 
 
 # Outside /api, so Caddy names the path (deploy/Caddyfile). Some monitors send HEAD.
 @health_router.api_route("/health", methods=["GET", "HEAD"])
 def health(ctx: Ctx) -> PlainTextResponse:
-    try:
-        with closing(connect(ctx.settings.database_path)) as con:
-            collected = last_collected(con)
-    except sqlite3.Error, ValueError:
-        collected = None
-    if collected is None or ctx.now() - collected > STALE_AFTER:
-        return PlainTextResponse("stale", status_code=503)
-    return PlainTextResponse("ok")
+    return _freshness(ctx, last_collected, STALE_AFTER)
 
 
 def _error(status: int, code: str) -> JSONResponse:

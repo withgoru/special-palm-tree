@@ -47,3 +47,42 @@ def test_health_without_a_usable_database(tmp_path: Path) -> None:
     response = client(path).get("/health")
 
     assert (response.status_code, response.text) == (503, "stale")
+
+
+@pytest.mark.parametrize(
+    ("age", "status", "body"),
+    [
+        (0, 200, "ok"),
+        (36 * 3600, 200, "ok"),
+        (36 * 3600 + 1, 503, "stale"),
+        (None, 503, "stale"),
+    ],
+)
+def test_backup_health_follows_last_backup(
+    tmp_path: Path, age: int | None, status: int, body: str
+) -> None:
+    path = tmp_path / "app.db"
+    with closing(connect(path)) as con:
+        migrate(con)
+        # A recent collection must not make an old backup look fine.
+        record_collected(con, NOW)
+        if age is not None:
+            con.execute(
+                "INSERT INTO app_state (key, value) VALUES ('last_backup_at', ?)",
+                (str(NOW - age),),
+            )
+
+    response = client(path).get("/api/health/backup")
+
+    assert (response.status_code, response.text) == (status, body)
+    assert client(path).head("/api/health/backup").status_code == status
+    assert client(path).get("/health").status_code == 200
+
+
+def test_backup_health_without_a_usable_database(tmp_path: Path) -> None:
+    path = tmp_path / "app.db"
+    path.write_bytes(b"not a database" * 100)
+
+    response = client(path).get("/api/health/backup")
+
+    assert (response.status_code, response.text) == (503, "stale")

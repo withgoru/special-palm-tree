@@ -92,7 +92,7 @@ docs/
 
 ## 4. 동작
 
-**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 하루 한 번 SQLite의 온라인 백업으로 사본을 만들어 비공개 Cloud Storage 버킷에 올린다. VM의 서비스 계정에는 그 버킷에 객체를 만드는 권한만 주므로, 30일 뒤 삭제는 버킷의 수명 주기 규칙으로 한다. 버킷의 soft delete는 꺼서 30일 넘게 남지 않게 한다. 디스크를 잃으면 마지막 백업 이후 최대 하루치 변경을 잃고, 그 사이에 삭제한 계정이 복구로 되살아날 수 있어 Owner가 다시 삭제한다. webhook 암호화 키를 포함한 secret은 Owner가 VM 밖에도 따로 보관한다(키를 잃으면 저장한 webhook을 풀 수 없다). 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
+**장애 감지와 백업:** 수집 cron이 끝까지 돌면 `app_state`에 시각을 기록한다(개별 피드의 실패는 성공으로 본다). 외부 무료 감시 서비스가 `/health`를 확인하고 이상하면 Owner에게 메일을 보낸다. 가입과 등록은 Owner가 한다. 백업은 하루 한 번 SQLite의 온라인 백업으로 사본을 만들어 비공개 Cloud Storage 버킷에 올린다. 올리는 데 성공하면 `app_state`에 시각을 기록하고, 감시는 `/api/health/backup`도 확인한다. VM의 서비스 계정에는 그 버킷에 객체를 만드는 권한만 주므로, 30일 뒤 삭제는 버킷의 수명 주기 규칙으로 한다. 버킷의 soft delete는 꺼서 30일 넘게 남지 않게 한다. 디스크를 잃으면 마지막 백업 이후 최대 하루치 변경을 잃고, 그 사이에 삭제한 계정이 복구로 되살아날 수 있어 Owner가 다시 삭제한다. webhook 암호화 키를 포함한 secret은 Owner가 VM 밖에도 따로 보관한다(키를 잃으면 저장한 webhook을 풀 수 없다). 다른 사람을 초대하기 전에 복구를 한 번 시험한다.
 
 **언어:** 화면 언어는 ① 이 브라우저에서 고른 값(`localStorage`) ② 로그인한 계정의 `users.locale` ③ 브라우저 언어 순으로 정한다. 로그인 때 고른 값이 있으면 `users.locale`을 그 값으로 갱신한다. 코드 요청에는 `locale`을 함께 보내 인증 메일의 언어를 정한다. 코드 확인에는 고른 값(`locale`, 있을 때만)과 로그인 화면의 언어(`shown_locale`)를 보내고, 계정을 만들 때 고른 값이 없으면 화면의 언어를 `users.locale`에 저장한다. 설정에서 바꾸면 `PUT /api/me/locale`로 갱신하며, Discord 시험 메시지 등 서버가 만드는 문구에 쓴다. 허용 값은 `ko`, `en`뿐이고 그 밖에는 `en`이다. API 오류는 코드로 돌려주고 문구는 화면이 번역한다.
 
@@ -199,6 +199,7 @@ docs/
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 API가 처리하며, 감시는 본문 `ok`까지 확인 |
+| `GET /api/health/backup` | 로그인 없음. 마지막 백업 업로드 성공이 36시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
 

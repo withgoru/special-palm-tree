@@ -2,6 +2,7 @@
 
 The token is the VM service account's, from the metadata server. The account only
 needs permission to create objects; the bucket's lifecycle rule deletes old ones.
+After an upload the time goes into app_state, which GET /api/health/backup reads.
 """
 
 import gzip
@@ -9,11 +10,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 from dbcopy import copy_database
@@ -22,6 +25,16 @@ _METADATA = "http://169.254.169.254/computeMetadata/v1/instance/service-accounts
 TOKEN_URL = f"{_METADATA}/default/token"
 UPLOAD_URL = "https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?{query}"
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]")
+
+
+def record(database: Path, now: float) -> None:
+    with closing(sqlite3.connect(f"{database.as_uri()}?mode=rw", uri=True)) as con:
+        with con:
+            con.execute(
+                "INSERT INTO app_state (key, value) VALUES ('last_backup_at', ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (str(int(now)),),
+            )
 
 
 def backup(
@@ -63,6 +76,7 @@ def backup(
             )
             with opener.open(upload, timeout=600) as response:
                 response.read()
+    record(database, now)
     return name
 
 
