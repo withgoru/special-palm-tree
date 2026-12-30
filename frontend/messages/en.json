@@ -174,5 +174,12 @@
 	"feature_save_title": "Saved posts and URLs",
 	"feature_save": "Save a post from a feed, or the address of a page to read later.",
 	"feature_language_title": "Korean and English",
-	"feature_language": "Use the screens in Korean or English."
+	"feature_language": "Use the screens in Korean or English.",
+	"reader_test_title": "Extraction test",
+	"reader_test_intro": "A temporary screen to check the extracted text of real pages before the reader is built. Nothing is stored.",
+	"reader_test_run": "Extract",
+	"reader_test_result": "{blocks} blocks, {chars} characters, {ms} ms (fetch {fetch} ms)",
+	"reader_test_cut": "Cut at the length limit.",
+	"reader_test_error": "Failed: {code}",
+	"reader_test_empty": "No post with an address."
 }

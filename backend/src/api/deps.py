@@ -34,6 +34,8 @@ class Context:
     fetch: Fetch
     # Users whose page is being fetched for a save: one at a time each.
     saving: set[int] = field(default_factory=set[int])
+    # Users whose page is being fetched for the reader: also one at a time each.
+    reading: set[int] = field(default_factory=set[int])
 
 
 def context(request: Request) -> Context:

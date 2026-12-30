@@ -174,5 +174,12 @@
 	"feature_save_title": "글과 URL 저장",
 	"feature_save": "피드의 글이나 나중에 볼 페이지 주소를 저장해 둡니다.",
 	"feature_language_title": "한국어와 영어",
-	"feature_language": "화면을 한국어나 영어로 볼 수 있습니다."
+	"feature_language": "화면을 한국어나 영어로 볼 수 있습니다.",
+	"reader_test_title": "본문 추출 시험",
+	"reader_test_intro": "Reader를 만들기 전에 실제 페이지의 추출 결과를 확인하는 임시 화면입니다. 아무것도 저장하지 않습니다.",
+	"reader_test_run": "추출",
+	"reader_test_result": "블록 {blocks}개, {chars}자, {ms}ms (가져오기 {fetch}ms)",
+	"reader_test_cut": "길이 제한에서 잘렸습니다.",
+	"reader_test_error": "실패: {code}",
+	"reader_test_empty": "주소가 있는 글이 없습니다."
 }
