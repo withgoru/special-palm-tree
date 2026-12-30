@@ -231,6 +231,12 @@
 		void load();
 	}
 
+	/** For a button that is gone once pressed: the focus goes to the heading. */
+	function fromGone(run: () => unknown) {
+		heading?.focus();
+		void run();
+	}
+
 	async function toggleField() {
 		// Closing would hide how a pending save ends.
 		if (saving && open) return;
@@ -387,10 +393,10 @@
 	<title>{m.nav_items()} · special-palm-tree</title>
 </svelte:head>
 
-<div class="flex items-center justify-between gap-2">
+<div class="flex flex-wrap items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
 	{#if list}
-		<div class="-mr-3 flex">
+		<div class="-mr-3 ml-auto flex">
 			<Button
 				bind:ref={addButton}
 				variant="ghost"
@@ -466,7 +472,7 @@
 {#snippet content()}
 	{#if failed}
 		<p class="mt-4" role="alert">{m.error_failed()}</p>
-		<Button class="mt-4 min-h-11" onclick={() => load()}>{m.retry()}</Button>
+		<Button class="mt-4 min-h-11" onclick={() => fromGone(load)}>{m.retry()}</Button>
 	{:else if !list}
 		<div class="mt-4 flex flex-col gap-4" aria-busy="true">
 			<span class="sr-only">{m.loading()}</span>
@@ -480,7 +486,7 @@
 	{:else if list.items.length === 0}
 		{#if filter === 'saved'}
 			<p class="mt-4">{m.items_none_saved()}</p>
-			<Button variant="outline" class="mt-3 min-h-11" onclick={() => choose('all')}>
+			<Button variant="outline" class="mt-3 min-h-11" onclick={() => fromGone(() => choose('all'))}>
 				{m.items_show_all()}
 			</Button>
 		{:else if waiting}
@@ -490,7 +496,7 @@
 			</Button>
 		{:else if filter === 'unread'}
 			<p class="mt-4">{m.items_all_read()}</p>
-			<Button variant="outline" class="mt-3 min-h-11" onclick={() => choose('all')}>
+			<Button variant="outline" class="mt-3 min-h-11" onclick={() => fromGone(() => choose('all'))}>
 				{m.items_show_all()}
 			</Button>
 		{:else}
@@ -584,7 +590,9 @@
 
 		{#if markFailed !== undefined}
 			<p class="text-destructive text-sm" role="alert">{problemText(markFailed)}</p>
-			<Button variant="outline" class="mt-1 min-h-11" onclick={readAll}>{m.retry()}</Button>
+			<Button variant="outline" class="mt-1 min-h-11" onclick={() => fromGone(readAll)}>
+				{m.retry()}
+			</Button>
 		{/if}
 
 		{#each filters as { value } (value)}

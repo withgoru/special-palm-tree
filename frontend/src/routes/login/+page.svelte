@@ -42,6 +42,7 @@
 	let emailInput = $state<HTMLInputElement | null>(null);
 	let codeInput = $state<HTMLInputElement | null>(null);
 	let turnstile = $state<Turnstile>();
+	let closedHeading = $state<HTMLHeadingElement>();
 
 	const wait = $derived(secondsLeft(resendAt, now));
 
@@ -93,7 +94,11 @@
 		if (result === 'email') {
 			badEmail = true;
 			emailInput?.focus();
-		} else problem = result;
+		} else {
+			problem = result;
+			// The pressed button lost the focus while it was disabled.
+			emailInput?.focus();
+		}
 	}
 
 	async function checkCode(event: SubmitEvent) {
@@ -118,8 +123,11 @@
 			return;
 		}
 		busy = false;
-		if (result === 'closed') step = 'closed';
-		else {
+		if (result === 'closed') {
+			step = 'closed';
+			await tick();
+			closedHeading?.focus();
+		} else {
 			problem = result;
 			codeInput?.focus();
 		}
@@ -134,7 +142,7 @@
 </script>
 
 <svelte:head>
-	<title>{m.login_title()} · special-palm-tree</title>
+	<title>{step === 'closed' ? m.closed_title() : m.login_title()} · special-palm-tree</title>
 </svelte:head>
 
 {#snippet failure()}
@@ -151,7 +159,7 @@
 
 <div class="mx-auto flex w-full max-w-sm flex-col gap-6">
 	{#if step === 'closed'}
-		<h1>{m.closed_title()}</h1>
+		<h1 bind:this={closedHeading} tabindex="-1">{m.closed_title()}</h1>
 		<p role="status">{m.closed_body()}</p>
 	{:else}
 		<header class="flex flex-col gap-1">

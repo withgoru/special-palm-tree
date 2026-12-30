@@ -50,6 +50,7 @@
 	let addButton = $state<HTMLButtonElement | null>(null);
 	let addInput = $state<HTMLInputElement | null>(null);
 	let afterDialog: HTMLElement | null = null;
+	let title = $state<HTMLHeadingElement>();
 	// Changes with every change made here, so that an older reading does not undo it.
 	let version = 0;
 
@@ -265,14 +266,14 @@
 	<title>{m.nav_feeds()} · special-palm-tree</title>
 </svelte:head>
 
-<div class="flex items-center justify-between gap-2">
-	<h1>{heading}</h1>
+<div class="flex flex-wrap items-center justify-between gap-2">
+	<h1 bind:this={title} tabindex="-1">{heading}</h1>
 	{#if feeds}
 		<Button
 			bind:ref={addButton}
 			variant="ghost"
 			size="icon-lg"
-			class="min-h-11 min-w-11"
+			class="ml-auto min-h-11 min-w-11"
 			aria-label={m.feed_add()}
 			title={m.feed_add()}
 			aria-expanded={open}
@@ -332,6 +333,8 @@
 		class="mt-4 min-h-11"
 		onclick={() => {
 			loadFailed = false;
+			// This button is gone once pressed.
+			title?.focus();
 			void load();
 		}}
 	>
@@ -404,7 +407,15 @@
 						{#if rowErrors[feed.id]}
 							<p class="text-destructive text-sm">{problemText(rowErrors[feed.id].code)}</p>
 							{#if rowErrors[feed.id].code === ''}
-								<Button variant="outline" class="mt-1 min-h-11" onclick={rowErrors[feed.id].retry}>
+								<Button
+									variant="outline"
+									class="mt-1 min-h-11"
+									onclick={() => {
+										// This button is gone once pressed.
+										document.getElementById(`feed-${feed.id}`)?.focus();
+										rowErrors[feed.id].retry();
+									}}
+								>
 									{m.retry()}
 								</Button>
 							{/if}

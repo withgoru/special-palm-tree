@@ -22,10 +22,10 @@
 	{...restProps}
 >
 	<span
-		class="bg-input group-data-[state=checked]/switch:bg-primary inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors"
+		class="bg-input group-data-[state=checked]/switch:bg-primary inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors forced-colors:border forced-colors:border-[ButtonText] forced-colors:group-data-[state=checked]/switch:bg-[Highlight]"
 	>
 		<SwitchPrimitive.Thumb
-			class="bg-background block size-4 rounded-full transition-transform data-[state=checked]:translate-x-4"
+			class="bg-background block size-4 rounded-full transition-transform data-[state=checked]:translate-x-4 forced-colors:bg-[ButtonText] forced-colors:data-[state=checked]:bg-[HighlightText]"
 		/>
 	</span>
 </SwitchPrimitive.Root>

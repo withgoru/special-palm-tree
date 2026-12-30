@@ -127,6 +127,9 @@
 		if (!result.ok) {
 			if (signedOut(result.error)) return;
 			removeFailed = true;
+			// The button could not take the focus while it was disabled.
+			await tick();
+			removeButton?.focus();
 			return;
 		}
 		webhook = { webhook_status: 'none', webhook_last4: null };
@@ -142,7 +145,8 @@
 	/** A full load, so that nothing of the account stays on the screen. */
 	const toLogin = () => location.replace(resolve('/login'));
 
-	async function leave(call: typeof logOut) {
+	async function leave(call: typeof logOut, event: Event) {
+		const opener = event.currentTarget as HTMLElement;
 		if (leaving) return;
 		leaving = true;
 		logoutFailed = false;
@@ -150,6 +154,9 @@
 		if (result.ok || result.error === 'unauthorized') return toLogin();
 		leaving = false;
 		logoutFailed = true;
+		// The button lost the focus while it was disabled.
+		await tick();
+		opener.focus();
 	}
 
 	function closeDelete() {
@@ -196,6 +203,8 @@
 			class="mt-3 min-h-11"
 			onclick={() => {
 				loadFailed = false;
+				// This button is gone once pressed.
+				heading?.focus();
 				void load();
 			}}
 		>
@@ -317,7 +326,7 @@
 			variant="outline"
 			class="min-h-11 max-w-full whitespace-normal"
 			disabled={leaving}
-			onclick={() => leave(logOut)}
+			onclick={(event: MouseEvent) => leave(logOut, event)}
 		>
 			{m.logout()}
 		</Button>
@@ -325,7 +334,7 @@
 			variant="outline"
 			class="min-h-11 max-w-full whitespace-normal"
 			disabled={leaving}
-			onclick={() => leave(logOutAll)}
+			onclick={(event: MouseEvent) => leave(logOutAll, event)}
 		>
 			{m.logout_all()}
 		</Button>
