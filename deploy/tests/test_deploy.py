@@ -170,6 +170,7 @@ def system(tmp_path: Path) -> FakeSystem:
         directory.mkdir(parents=True)
     with closing(sqlite3.connect(paths.database)) as con:
         con.execute("CREATE TABLE t (x)")
+        con.execute("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT)")
     paths.current.symlink_to(paths.releases / OLD)
     (paths.state / "state.json").write_text(json.dumps({"current": OLD}))
     return FakeSystem(paths)
@@ -268,5 +269,26 @@ def test_backup_uploads_a_usable_copy(system: FakeSystem, tmp_path: Path) -> Non
     assert "ifGenerationMatch=0" in upload.full_url
     (tmp_path / "restored.db").write_bytes(gzip.decompress(google.body))
     with closing(sqlite3.connect(tmp_path / "restored.db")) as con:
-        assert con.execute("SELECT name FROM sqlite_master").fetchall() == [("t",)]
+        names = con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        assert names.fetchall() == [("t",), ("app_state",)]
     assert not list(work.iterdir())
+    assert backed_up(system.paths.database) == [("last_backup_at", "0")]
+    backup.backup(system.paths.database, work, "test-bucket", google, 60.5)
+    assert backed_up(system.paths.database) == [("last_backup_at", "60")]
+
+
+def backed_up(database: Path) -> list[tuple[str, str]]:
+    with closing(sqlite3.connect(database)) as con:
+        return con.execute("SELECT key, value FROM app_state").fetchall()
+
+
+def test_failed_upload_records_no_time(system: FakeSystem, tmp_path: Path) -> None:
+    class Refusing(FakeGoogle):
+        def open(self, fullurl: Any, data: Any = None, timeout: Any = None) -> Any:
+            if fullurl.data is not None:
+                raise OSError("refused")
+            return super().open(fullurl, data, timeout)
+
+    with pytest.raises(OSError, match="refused"):
+        backup.backup(system.paths.database, tmp_path, "test-bucket", Refusing(), 0)
+    assert backed_up(system.paths.database) == []

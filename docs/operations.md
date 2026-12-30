@@ -106,6 +106,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 | 메타데이터 차단 | `sudo -u spt-app curl -m 5 http://169.254.169.254/` (`spt-build`도) | 연결 실패 |
 | 백업 | `sudo systemctl start spt-backup && journalctl -u spt-backup -e` | `backup status=ok object=…` |
 | 버킷 (Cloud Shell) | `gcloud storage ls gs://BUCKET` | 위 객체가 있다 |
+| 백업 확인 | `curl -i https://DOMAIN/api/health/backup` (위 백업 뒤) | `200`, 본문 `ok` |
 | 타이머 | `systemctl list-timers 'spt-*'` | job, deploy, backup |
 | 메모리 | `sudo journalctl -k \| grep -i 'out of memory'` | 없음 |
 
@@ -192,15 +193,24 @@ ls /var/log/syslog /var/log/auth.log 2>/dev/null
 
 ## 외부 감시 (Owner)
 
-`GET /health`는 로그인 없이, 마지막 수집 작업이 끝까지 돈 지 1시간 이내면 `200`과 본문 `ok`, 아니면 `503`과 `stale`을 돌려준다(DB를 읽지 못해도 `503`). 첫 배포 직후 작업이 한 번 돌기 전에도 `503`이다. 개별 피드 수집 실패와 Discord 전송 실패는 여기에 드러나지 않는다.
+`GET /health`는 로그인 없이, 마지막 수집 작업이 끝까지 돈 지 1시간 이내면 `200`과 본문 `ok`, 아니면 `503`과 `stale`을 돌려준다(DB를 읽지 못해도 `503`). 첫 배포 직후 작업이 한 번 돌기 전에도 `503`이다. 개별 피드 수집 실패, Discord 전송 실패, 백업 실패는 여기에 드러나지 않는다.
+
+`GET /api/health/backup`은 마지막 백업 업로드 성공이 36시간 이내면 `200`과 `ok`, 아니면 `503`과 `stale`을 돌려준다(DB를 읽지 못해도 `503`). 백업은 하루 한 번이므로 한 번 거르면 알림이 온다. 시각은 `deploy/`의 백업 코드가 기록하므로, **"`deploy/` 변경 반영"을 하고 백업이 한 번 성공하기 전까지는 `503`이다.** 앱은 머지하면 자동 배포되지만 백업 코드는 그렇지 않다.
 
 예: [UptimeRobot](https://uptimerobot.com/) 무료 플랜(2026-12 검색 기준: monitor 50개, 5분 간격, 메일 알림. 가입할 때 [약관](https://uptimerobot.com/terms/)과 요금표를 다시 확인한다).
 
 1. 가입하고 메일 주소를 인증한다. 알림 받을 주소가 alert contact에 있는지 확인한다.
 2. monitor 추가 → 종류 **Keyword**, URL `https://DOMAIN/health`, 키워드 `ok`, "키워드가 **없으면** 알림", 간격 5분, 알림 연락처 선택. 무료 플랜에서 Keyword를 고를 수 없으면 HTTP(s) 종류로 만든다(`503`이면 알림).
-3. 알림 시험: VM에서 `sudo systemctl stop spt-api`를 실행하고 알림 메일을 확인한 뒤 `sudo systemctl start spt-api`를 실행한다.
+3. 백업 감시: 먼저 VM에서 `curl -i https://DOMAIN/api/health/backup`이 `200`인지 확인하고, URL만 바꿔 같은 설정의 monitor를 하나 더 만든다. 이름으로 수집 알림과 구분한다. 무료 플랜의 uptime monitor가 1개뿐인 서비스(예: Sentry)에서는 둘 다 감시할 수 없다.
+4. 알림 시험: VM에서 `sudo systemctl stop spt-api`를 실행하고 알림 메일을 확인한 뒤 `sudo systemctl start spt-api`를 실행한다.
 
-`stale` 알림까지 시험하려면 `sudo systemctl stop spt-job.timer`를 1시간 넘게 둔 뒤 다시 `start`한다.
+`stale` 알림까지 시험하려면 `sudo systemctl stop spt-job.timer`를 1시간 넘게 둔 뒤 다시 `start`한다. 백업 `stale` 알림은 기록한 시각을 지워 시험하고, 바로 백업을 다시 돌려 되살린다.
+
+```bash
+sudo -u spt-app sqlite3 /var/lib/spt/app.db "DELETE FROM app_state WHERE key = 'last_backup_at';"
+# 알림 메일을 확인한 뒤
+sudo systemctl start spt-backup
+```
 
 ## 장애 대응
 
@@ -210,10 +220,10 @@ ls /var/log/syslog /var/log/auth.log 2>/dev/null
 | `502` | `journalctl -u spt-api -e` | `sudo systemctl restart spt-api`. 직전 배포 뒤라면 "롤백" |
 | `/health`가 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-job -e`, `df -h /` | 타이머가 없으면 `sudo systemctl start spt-job.timer`. 직전 배포 뒤라면 "롤백" |
 | 배포가 안 됨 | `journalctl -u spt-deploy -e` | "배포 동작" |
-| 백업 실패 | `journalctl -u spt-backup -e` | 버킷 이름과 권한을 확인하고 `sudo systemctl start spt-backup` |
+| 백업 실패, `/api/health/backup`이 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-backup -e` | 버킷 이름과 권한을 확인하고 `sudo systemctl start spt-backup`. 로그가 `ok`인데 `stale`이면 "`deploy/` 변경 반영" |
 | DB 손상 | `sudo -u spt-app sqlite3 /var/lib/spt/app.db 'PRAGMA integrity_check'` | "복구" |
 
-백업 실패는 `/health`에 드러나지 않는다. 가끔 `gcloud storage ls gs://BUCKET`으로 최근 객체가 있는지 본다.
+`/api/health/backup`은 VM이 업로드에 성공했다는 것만 알려 준다. 가끔 `gcloud storage ls gs://BUCKET`으로 최근 객체가 있는지 본다.
 
 ## secret 목록과 교체
 
@@ -256,6 +266,8 @@ sudo git -C /root/spt-src pull
 sudo git -C /root/spt-src log -p ORIG_HEAD..HEAD -- deploy
 sudo bash /root/spt-src/deploy/install.sh
 ```
+
+백업 코드(`backup.py`)가 바뀌었으면 다음 예약 시각을 기다리지 말고 `sudo systemctl start spt-backup`을 실행하고 `journalctl -u spt-backup -e`에서 `backup status=ok`를 확인한다.
 
 Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 업데이트되지 않는다. 보안 릴리스가 나오면 값을 바꾸는 PR을 올리고 위처럼 다시 설치한다. Python 패치 버전도 자동으로 오르지 않는다. Debian과 Caddy 패키지는 `unattended-upgrades`가 올리고 필요하면 04:00(KST)에 재부팅한다.
 
@@ -337,7 +349,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 
    )
    ```
 
-   작업이 한 번 돈 뒤 `curl https://DOMAIN/health`가 `ok`인지 확인한다. 로그인과 데이터까지 확인했으면 옮겨 둔 이전 DB를 지운다(`sudo rm -rf /var/lib/spt-restore-old`). 개인정보 안내에 맞게 30일 안에 지운다.
+   작업이 한 번 돈 뒤 `curl https://DOMAIN/health`가 `ok`인지 확인한다. 복구한 DB의 백업 시각은 예전 값이므로 `sudo systemctl start spt-backup`을 실행하고 `curl https://DOMAIN/api/health/backup`도 확인한다. 로그인과 데이터까지 확인했으면 옮겨 둔 이전 DB를 지운다(`sudo rm -rf /var/lib/spt-restore-old`). 개인정보 안내에 맞게 30일 안에 지운다.
 
 **삭제 목록을 잃은 경우:** 백업 뒤에 삭제한 계정은 알 수 있는 주소를 직접 지운다(`sudo -u spt-app sqlite3 /var/lib/spt/app.db`).
 

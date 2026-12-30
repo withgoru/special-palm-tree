@@ -376,3 +376,11 @@ def last_collected(con: sqlite3.Connection) -> int | None:
         "SELECT value FROM app_state WHERE key = ?", (COLLECTED_AT,)
     ).fetchone()
     return None if row is None else int(row[0])
+
+
+def last_backed_up(con: sqlite3.Connection) -> int | None:
+    """Written by deploy/lib/backup.py after an upload."""
+    row = con.execute(
+        "SELECT value FROM app_state WHERE key = 'last_backup_at'"
+    ).fetchone()
+    return None if row is None else int(row[0])
