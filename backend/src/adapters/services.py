@@ -16,6 +16,9 @@ RESEND_URL = "https://api.resend.com/emails"
 TIMEOUT_SECONDS = 10.0
 _MAX_RESPONSE = 64_000
 
+# Loading the trust store blocks the event loop, so it is done once.
+_SSL_CONTEXT = ssl.create_default_context()
+
 # (url, headers, body) -> (status, body). Redirects are not followed.
 Post = Callable[[str, dict[str, str], bytes], Awaitable[tuple[int, bytes]]]
 
@@ -27,9 +30,7 @@ class ServiceError(Exception):
 async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
     try:
         async with asyncio.timeout(TIMEOUT_SECONDS):
-            async with httpcore.AsyncConnectionPool(
-                ssl_context=ssl.create_default_context()
-            ) as pool:
+            async with httpcore.AsyncConnectionPool(ssl_context=_SSL_CONTEXT) as pool:
                 async with pool.stream(
                     "POST",
                     url,

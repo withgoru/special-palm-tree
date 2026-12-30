@@ -96,12 +96,13 @@ def record_request(
             total_last_day=_count(con, sent, now - DAY),
         )
         send = allowed and may_send(counts, has_account=has_account)
-        if send:
-            con.execute(
-                "UPDATE login_codes SET used_at = ? "
-                "WHERE challenge_hash = ? AND used_at IS NULL",
-                (now, challenge_hash),
-            )
+        # A code for another address is discarded even if nothing is mailed, so
+        # that whether it still works says nothing about this address.
+        con.execute(
+            "UPDATE login_codes SET used_at = ? "
+            "WHERE challenge_hash = ? AND used_at IS NULL AND (? OR email_hash != ?)",
+            (now, challenge_hash, send, email_hash),
+        )
         con.execute(
             "INSERT INTO login_codes (email_hash, challenge_hash, code_hash, "
             "expires_at, created_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?)",
@@ -124,17 +125,20 @@ def _use_code(
     challenge_hash: str,
     code_hash: str,
 ) -> None:
-    # The attempt is counted and committed before anything is compared.
+    # The attempt is counted and committed before anything is compared. Rows that
+    # were never mailed are written too: both cases must take the same time.
     rows = con.execute(
         "UPDATE login_codes SET attempts = attempts + 1 "
-        "WHERE challenge_hash = ? AND code_hash IS NOT NULL AND used_at IS NULL "
+        "WHERE challenge_hash = ? AND used_at IS NULL "
         "AND expires_at > ? AND attempts < ? "
         "RETURNING id, email_hash, code_hash",
         (challenge_hash, now, MAX_ATTEMPTS),
     ).fetchall()
     for row_id, row_email_hash, row_code_hash in rows:
-        if hmac.compare_digest(row_email_hash, email_hash) and hmac.compare_digest(
-            row_code_hash, code_hash
+        if (
+            row_code_hash is not None
+            and hmac.compare_digest(row_email_hash, email_hash)
+            and hmac.compare_digest(row_code_hash, code_hash)
         ):
             used = con.execute(
                 "UPDATE login_codes SET used_at = ? WHERE id = ? AND used_at IS NULL",

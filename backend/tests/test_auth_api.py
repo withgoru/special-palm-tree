@@ -428,3 +428,30 @@ def test_console_mail_for_local_runs(
     code = re.findall(r"local login code: ([0-9]{6})", capsys.readouterr().out)[0]
     assert check(client, code).status_code == 200
     assert world.mails == []
+
+
+@pytest.mark.parametrize("invited", [True, False])
+def test_own_code_is_discarded_whether_or_not_the_next_address_is_invited(
+    world: World, invited: bool
+) -> None:
+    world.invite()
+    if invited:
+        world.invite("b@example.com")
+    client = world.client()
+    ask(client)
+    code = world.mails[0]["code"]
+    ask(client, "b@example.com")
+
+    assert check(client, code).status_code == 400
+
+
+@pytest.mark.parametrize("email", [EMAIL, "stranger@example.com"])
+def test_attempts_are_written_with_or_without_a_mailed_code(
+    world: World, email: str
+) -> None:
+    world.invite()
+    client = world.client()
+    ask(client, email)
+    check(client, "000000", email)
+
+    assert world.sql("SELECT attempts FROM login_codes") == [(1,)]
