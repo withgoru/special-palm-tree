@@ -1,0 +1,259 @@
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from test_feeds_api import World, code_of
+
+from adapters.db import connect
+from adapters.item_store import PAGE_SIZE, page
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[World]:
+    yield World(tmp_path / "app.db")
+
+
+def feed(world: World, *users: int, title: str | None = None) -> int:
+    ((feed_id,),) = world.sql(
+        "INSERT INTO feeds (url, title) VALUES "
+        "('https://e.example/' || (SELECT count(*) FROM feeds), ?) RETURNING id",
+        title,
+    )
+    assert isinstance(feed_id, int)
+    for user in users:
+        world.sql(
+            "INSERT INTO subscriptions (user_id, feed_id) VALUES (?, ?)", user, feed_id
+        )
+    return feed_id
+
+
+def item(
+    world: World,
+    feed_id: int,
+    title: str = "t",
+    published: int | None = None,
+    created: int = 100,
+) -> int:
+    ((item_id,),) = world.sql(
+        "INSERT INTO items (feed_id, dedupe_key, title, published_at, created_at) "
+        "VALUES (?, (SELECT count(*) FROM items), ?, ?, ?) RETURNING id",
+        feed_id,
+        title,
+        published,
+        created,
+    )
+    assert isinstance(item_id, int)
+    return item_id
+
+
+def get(client: TestClient, **params: str | int) -> dict[str, Any]:
+    response = client.get("/api/items", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def ids(body: dict[str, Any]) -> list[int]:
+    return [entry["id"] for entry in body["items"]]
+
+
+def read(client: TestClient, item_id: int, value: bool = True):
+    return client.patch(f"/api/items/{item_id}", json={"read": value})
+
+
+def read_all(client: TestClient, before: int, **body: str | int):
+    return client.post(
+        "/api/items/read-all", json={"filter": "unread", "before": before, **body}
+    )
+
+
+def test_lists_newest_first_without_empty_rows(world: World) -> None:
+    client = world.client()
+    named, unnamed = feed(world, 1, title="Named"), feed(world, 1)
+    old = item(world, named, "old", published=10)
+    stored = item(world, unnamed, "undated", created=50)
+    new = item(world, named, "new", published=60)
+    item(world, named, "")
+
+    body = get(client)
+
+    assert ids(body) == [new, stored, old]
+    assert body["items"][1] == {
+        "id": stored,
+        "feed_id": unnamed,
+        "source": "https://e.example/1",
+        "url": "",
+        "title": "undated",
+        "summary": "",
+        "time": 50,
+        "read": False,
+    }
+    assert body["items"][0]["source"] == "Named"
+    assert (body["next_cursor"], body["time"], body["unread"]) == (None, world.time, 3)
+    assert ids(get(client, feed_id=unnamed)) == [stored]
+
+
+def test_two_users_never_see_or_change_each_others_items(world: World) -> None:
+    client, other = world.client(), world.client(2)
+    shared, private = feed(world, 1, 2), feed(world, 2)
+    both = item(world, shared, published=1)
+    theirs = item(world, private, published=2)
+
+    assert ids(get(client, filter="all")) == [both]
+    assert get(client)["unread"] == 1
+    assert code_of(client.get(f"/api/items?feed_id={private}")) == (404, "not_found")
+    assert code_of(read(client, theirs)) == (404, "not_found")
+    assert code_of(read_all(client, world.time, feed_id=private)) == (404, "not_found")
+    assert world.sql("SELECT count(*) FROM item_states") == [(0,)]
+
+    # A shared post is read for one of them only.
+    assert read(client, both).status_code == 200
+    assert read_all(client, world.time).status_code == 200
+    assert ids(get(client)) == []
+    assert ids(get(other)) == [theirs, both]
+    assert world.sql("SELECT user_id, item_id FROM item_states") == [(1, both)]
+    assert read(other, both, False).status_code == 200
+    assert get(client, filter="all")["items"][0]["read"] is True
+
+
+def test_read_and_unread(world: World) -> None:
+    client = world.client()
+    first = item(world, feed(world, 1), published=1)
+
+    assert read(client, first).status_code == 200
+    world.time += 10
+    assert read(client, first).status_code == 200
+    # The first reading is kept.
+    assert world.sql("SELECT read_at FROM item_states") == [(world.time - 10,)]
+    assert get(client) | {"items": []} == {
+        "items": [],
+        "next_cursor": None,
+        "time": world.time,
+        "unread": 0,
+    }
+    assert get(client, filter="all")["items"][0]["read"] is True
+
+    assert read(client, first, False).status_code == 200
+    assert ids(get(client)) == [first]
+
+
+def test_read_all_stops_at_the_time_of_the_first_page(world: World) -> None:
+    client = world.client()
+    chosen, rest = feed(world, 1), feed(world, 1)
+    seen = item(world, chosen, created=world.time)
+    elsewhere = item(world, rest, created=world.time)
+    before = get(client)["time"]
+    # Collected afterwards, even though it was published long ago.
+    world.time += 60
+    later = item(world, chosen, published=1, created=world.time)
+
+    assert read_all(client, before, feed_id=chosen).status_code == 200
+    assert ids(get(client)) == [elsewhere, later]
+    assert read_all(client, before).status_code == 200
+    assert ids(get(client)) == [later]
+    states = world.sql("SELECT item_id FROM item_states ORDER BY item_id")
+    assert states == [(seen,), (elsewhere,)]
+
+
+def test_read_all_limits_a_future_time_to_now(world: World) -> None:
+    client = world.client()
+    item(world, feed(world, 1), created=world.time + 1)
+
+    assert read_all(client, 2**62).status_code == 200
+
+    assert get(client)["unread"] == 1
+
+
+@pytest.mark.parametrize("filter_", ["unread", "all"])
+def test_pages_through_equal_times_across_feeds(world: World, filter_: str) -> None:
+    client = world.client()
+    feeds = [feed(world, 1) for _ in range(3)]
+    expected = [
+        item(world, feeds[n % 3], published=n // 7) for n in range(PAGE_SIZE * 2 + 5)
+    ][::-1]
+
+    body = get(client, filter=filter_)
+    seen = ids(body)
+    assert len(seen) == PAGE_SIZE
+    # Reading what was shown does not shift the following pages.
+    for item_id in seen[:3]:
+        read(client, item_id)
+    while body["next_cursor"]:
+        body = get(client, filter=filter_, cursor=body["next_cursor"])
+        assert body["unread"] is None
+        seen += ids(body)
+
+    assert seen == expected
+
+
+def test_a_full_last_page_has_no_cursor(world: World) -> None:
+    client = world.client()
+    feed_id = feed(world, 1)
+    for n in range(PAGE_SIZE):
+        item(world, feed_id, published=n)
+
+    assert get(client)["next_cursor"] is None
+
+
+def test_needs_a_session_and_own_origin(world: World) -> None:
+    client = world.client()
+    first = item(world, feed(world, 1))
+    evil = client.patch(
+        f"/api/items/{first}",
+        json={"read": True},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert code_of(evil) == (403, "forbidden_origin")
+    client.cookies.clear()
+
+    assert code_of(client.get("/api/items")) == (401, "unauthorized")
+    assert code_of(read(client, first)) == (401, "unauthorized")
+    assert code_of(read_all(client, 1)) == (401, "unauthorized")
+    assert world.sql("SELECT count(*) FROM item_states") == [(0,)]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "filter=saved",
+        "filter=x",
+        "feed_id=0",
+        f"feed_id={2**64}",
+        "cursor=1",
+        "cursor=a.b",
+        f"cursor=1.{2**63}",
+        "cursor=" + "1" * 50,
+    ],
+)
+def test_rejects_bad_queries(world: World, query: str) -> None:
+    response = world.client().get(f"/api/items?{query}")
+
+    assert code_of(response) == (400, "invalid_request")
+
+
+def test_rejects_bad_bodies(world: World) -> None:
+    client = world.client()
+
+    for response in (
+        client.patch("/api/items/1", json={"read": "yes"}),
+        client.patch(f"/api/items/{2**64}", json={"read": True}),
+        read_all(client, -1),
+        read_all(client, 1, filter="saved"),
+        client.post("/api/items/read-all", json={"filter": "all"}),
+    ):
+        assert code_of(response) == (400, "invalid_request")
+
+
+def test_each_feed_is_read_through_the_time_index(world: World) -> None:
+    world.client()
+    statements: list[str] = []
+    with closing(connect(world.settings.database_path)) as con:
+        con.set_trace_callback(statements.append)
+        page(con, 1, True, None, (5, 5))
+        plan = con.execute(f"EXPLAIN QUERY PLAN {statements[-1]}").fetchall()
+
+    details = " / ".join(str(row[3]) for row in plan)
+    assert "items_feed_time (feed_id=? AND <expr><?)" in details, details
+    assert "SCAN" not in details, details
