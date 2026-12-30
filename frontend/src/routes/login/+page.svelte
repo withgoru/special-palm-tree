@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { consent, track } from '#lib/analytics.svelte.js';
 	import {
 		isEmail,
 		requestCode,
@@ -9,6 +10,7 @@
 		toCode,
 		verifyCode
 	} from '#lib/auth.js';
+	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import PrivacyNotice from '#lib/components/PrivacyNotice.svelte';
 	import Turnstile from '#lib/components/Turnstile.svelte';
@@ -118,6 +120,7 @@
 			shown_locale: getLocale()
 		});
 		if (result === 'signed_in') {
+			track('login');
 			// A full load, so that nothing from before sign-in stays. busy stays on until then.
 			location.replace(resolve('/'));
 			return;
@@ -245,6 +248,10 @@
 		{/if}
 
 		<PrivacyNotice />
+		<!-- Turning it off reloads the page, which would drop the code step. -->
+		{#if consent.enabled && step === 'email'}
+			<AnalyticsSetting />
+		{/if}
 	{/if}
 	{#if step !== 'code'}
 		<!-- Changing the language reloads the page, which would drop the code step. -->

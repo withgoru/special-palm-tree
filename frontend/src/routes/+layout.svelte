@@ -1,9 +1,12 @@
 <script lang="ts">
 	import '../app.css';
 	import '#lib/i18n/locale.js';
-	import { invalidateAll } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import { afterNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pageView, startAnalytics } from '#lib/analytics.svelte.js';
+	import ConsentBanner from '#lib/components/ConsentBanner.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Warning from '~icons/iconoir/warning-triangle';
 	import { m } from '#lib/paraglide/messages.js';
@@ -21,6 +24,9 @@
 	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
 
 	document.documentElement.lang = getLocale();
+
+	onMount(() => void startAnalytics(fetch));
+	afterNavigate(() => pageView());
 </script>
 
 <svelte:head>
@@ -51,6 +57,7 @@
 			</p>
 		</div>
 	{/if}
+	<ConsentBanner />
 	{#if !signedOut}
 		<nav
 			aria-label={m.nav_label()}

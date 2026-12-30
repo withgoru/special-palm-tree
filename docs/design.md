@@ -199,6 +199,7 @@ docs/
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 API가 처리하며, 감시는 본문 `ok`까지 확인 |
+| `GET /api/config` | 로그인 없음. `{"gtm_id"}`(설정 `GTM_ID`가 `^GTM-[A-Z0-9]+$`일 때만 그 값, 아니면 `null`). 공개 값만 돌려준다 |
 | `GET /api/health/backup` | 로그인 없음. 마지막 백업 업로드 성공이 36시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
@@ -254,6 +255,9 @@ docs/
 - `/api/auth/*`를 뺀 모든 API는 세션이 없으면 거부한다. 정적 화면에는 데이터를 넣지 않는다.
 - 세션 쿠키는 `__Host-` 접두사에 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
 - 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고(Caddy 오류 로그의 접속 IP는 예외이며, 서버 로그는 30일 안에 지운다), 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
+- **사용 통계(Google Tag Manager, GA4, issue #59):** 컨테이너 ID는 `GTM_ID` 설정으로 받아 `GET /api/config`로 알려준다. ID가 없으면 배너도 Google 요청도 없다. 동의하기 전과 거부한 뒤에는 GTM을 로드하지 않고, 그때의 이벤트는 버린다(쌓아 두지 않는다). 선택은 브라우저(`localStorage`)에만 두고 설정과 로그인 화면에서 바꾼다. 철회하면 `_ga` 계열 쿠키를 지우고 화면을 다시 불러온다. inline snippet과 noscript iframe은 쓰지 않고, CSP에는 `unsafe-inline`·`unsafe-eval`을 넣지 않는다.
+  - `dataLayer`에는 동작이 **성공한 뒤** 아래만 넣는다(`frontend/src/lib/analytics.svelte.ts`). `page_view`(`page_location`은 출처+경로), `login`, `feed_subscribe`, `feed_unsubscribe`, `item_open`(`item_type`: `feed`/`saved_url`), `item_save`, `item_unsave`, `url_save`, `notify_toggle`(`state`: `on`/`off`), `webhook_save`, `webhook_remove`. 매번 `item_type`, `state`를 비운다(그 밖에는 GTM이 쓰는 `gtm.start`뿐). 동의한 순간의 화면은 `page_view` 하나를 보낸다. 메일 주소, 주소, 제목, 피드 이름, webhook, 쿼리는 넣지 않는다.
+  - GTM·GA4가 스스로 모으는 것은 코드로 막을 수 없으므로 컨테이너와 속성 설정으로 끈다([operations.md](operations.md) "사용 통계").
 - 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 Caddy가 넘긴 접속 주소를 HMAC해서 저장한다. uvicorn은 `127.0.0.1`의 프록시 헤더만 믿고, Caddy는 클라이언트가 보낸 `X-Forwarded-For`를 버린다.
 - Resend API 키, HMAC secret, webhook 암호화 키, Turnstile secret은 VM의 secret 파일(root 소유, 서비스 계정만 읽기)에만 둔다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.
@@ -263,7 +267,7 @@ docs/
 - **DNS 해석 결과를 검사한다.** 해석한 모든 주소가 공인 주소일 때만, 검사한 그 IP로 접속한다(TLS 이름 검증은 원래 호스트로). 루프백, 사설, 링크 로컬(`169.254.169.254` 메타데이터 서버 포함)은 거부한다. API와 작업 프로세스 모두(둘 다 사용자가 준 URL을 가져온다) 방화벽 규칙으로도 메타데이터 서버의 HTTP(80, 443)에 닿지 못하게 한다. 같은 IP가 DNS도 맡으므로 53 포트는 막지 않는다. 버킷 토큰이 필요한 백업은 이 차단을 받지 않는 별도 계정의 작업으로 돌린다.
 - 서비스는 로그인 셸이 없는 전용 계정으로 돌고 systemd의 격리 옵션을 켠다. 보안 업데이트는 `unattended-upgrades`로 자동 적용하고 필요하면 새벽에 재부팅한다.
 - XML 외부 엔티티와 엔티티 확장을 끈다.
-- 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
+- 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
 - 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
 - DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
 - Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.

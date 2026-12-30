@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { consent, track } from '#lib/analytics.svelte.js';
 	import { deleteAccount, isPhrase, logOut, logOutAll } from '#lib/account.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -90,6 +92,7 @@
 			return;
 		}
 		saving = false;
+		track('webhook_save');
 		webhook = result.data;
 		address = '';
 		replacing = false;
@@ -132,6 +135,7 @@
 			removeButton?.focus();
 			return;
 		}
+		track('webhook_remove');
 		webhook = { webhook_status: 'none', webhook_last4: null };
 		replacing = false;
 		address = '';
@@ -318,6 +322,16 @@
 		{/if}
 	</div>
 </section>
+
+{#if consent.enabled}
+	<section aria-labelledby="analytics-heading" class="mt-8">
+		<h2 id="analytics-heading" class="font-heading font-bold">{m.analytics_title()}</h2>
+		<div class="mt-2">
+			<AnalyticsSetting />
+		</div>
+		<p class="text-muted-foreground mt-2 text-sm">{m.privacy_analytics()}</p>
+	</section>
+{/if}
 
 <section aria-labelledby="account-heading" class="mt-8">
 	<h2 id="account-heading" class="font-heading font-bold">{m.account_heading()}</h2>

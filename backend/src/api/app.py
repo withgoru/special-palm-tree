@@ -29,6 +29,12 @@ async def ping() -> dict[str, str]:
     return {"status": "ok"}
 
 
+# No sign-in: the consent question is asked on the login screen too. Public values only.
+@router.get("/config")
+def config(ctx: Ctx) -> dict[str, str | None]:
+    return {"gtm_id": ctx.settings.gtm_id or None}
+
+
 # Collection runs every minute; the monitor hears of it after an hour without one.
 STALE_AFTER = 3600
 # Backups run daily, so this is one missed run.

@@ -153,6 +153,28 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 - 처음 설치할 때는 7단계에서 `app.env`에 함께 넣는다.
 - 이미 설치한 VM은 이 기능을 머지하기 **전에** `app.env`에 값을 넣고 `sudo systemctl disable --now spt-deploy.timer`로 자동 배포를 멈춘다. 머지한 뒤 아래 "`deploy/` 변경 반영"을 실행하면 타이머가 다시 켜지고 새 `deploy.py`가 값을 넣어 빌드한다.
 
+## 사용 통계: Google Tag Manager (Owner)
+
+`app.env`에 `GTM_ID=GTM-…`(따옴표 없이)가 있으면 화면이 동의 배너를 띄우고, 동의한 사람에게만 GTM을 로드한다. 값이 없거나 형식이 다르면 아무것도 하지 않는다. 값은 repo·issue에 적지 않는다. 아래 GTM·GA4 화면 절차는 **확인 안 됨**이다.
+
+1. 컨테이너 권한은 Owner만 두고 2단계 인증을 켠다. 컨테이너를 고칠 수 있으면 로그인한 화면에서 스크립트를 실행할 수 있다.
+2. GA4 속성 → 데이터 스트림: **향상된 측정을 전부 끈다.** 켜 두면 이탈 클릭(글 주소와 제목), 양식 입력, 화면 이동이 자동으로 수집된다.
+3. GA4 관리: Google 신호 데이터와 사용자 제공 데이터 수집을 끄고, 데이터 보관 기간을 정한다(개인정보 안내는 "최대 14개월").
+4. GTM 변수: 데이터 영역 변수 `page_location`, `item_type`, `state`.
+5. GTM의 Google 태그(트리거: Initialization - All Pages): 구성 매개변수 `send_page_view` = `false`, `page_location` = `{{page_location 변수}}`, `page_referrer` = 빈 값. 이벤트 설정에도 같은 `page_location`을 넣어 모든 이벤트가 쿼리 없는 주소를 보내게 한다.
+6. GTM의 GA4 이벤트 태그: 맞춤 이벤트 트리거(정규식 `^(page_view|login|feed_subscribe|feed_unsubscribe|item_open|item_save|item_unsave|url_save|notify_toggle|webhook_save|webhook_remove)$`), 이벤트 이름 `{{Event}}`, 매개변수 `item_type`, `state`. 클릭·양식 트리거, Custom HTML, Custom JavaScript 변수는 쓰지 않는다(뒤의 둘은 CSP에 막힌다). 게시한다.
+7. VM에 ID를 넣고 API만 다시 시작한다. 화면을 다시 빌드할 필요가 없다.
+
+   ```bash
+   sudo nano /etc/spt/app.env          # GTM_ID=GTM-…
+   sudo systemctl restart spt-api
+   curl https://DOMAIN/api/config      # {"gtm_id":"GTM-…"}
+   ```
+
+8. 브라우저에서 동의 전에는 `googletagmanager.com` 요청이 없고, 동의 뒤에는 보내는 주소에 쿼리, 글 주소, 제목이 없는지 개발자 도구로 확인한다. GTM 미리보기 모드는 CSP에 일부가 막힐 수 있다.
+
+끄려면 `GTM_ID=`로 비우고 다시 시작한다(이미 열려 있는 화면은 새로 열 때까지 유지된다).
+
 ## Discord webhook 암호화 키 (Owner)
 
 저장하는 webhook 주소는 `WEBHOOK_KEY`로 암호화한다(AES-256-GCM). 값이 없거나 64자리 16진수가 아니면 API는 뜨지만 webhook 저장은 `503`(`unavailable`)으로 거부한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.

@@ -11,6 +11,7 @@ _BACKEND = Path(__file__).resolve().parents[2]
 MIN_AUTH_SECRET = 32
 # An AES-256 key as hex: openssl rand -hex 32
 _WEBHOOK_KEY = re.compile(r"[0-9a-fA-F]{64}")
+_GTM_ID = re.compile(r"GTM-[A-Z0-9]+")
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class Settings:
     mail_from: str = ""
     # Local runs only: print login codes instead of mailing them.
     mail_console: bool = False
+    # Google Tag Manager container (public). Empty: nothing is measured.
+    gtm_id: str = ""
     auth_secret: str = field(default="", repr=False)
     resend_api_key: str = field(default="", repr=False)
     turnstile_secret: str = field(default="", repr=False)
@@ -33,6 +36,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     service_domain = env.get("SERVICE_DOMAIN", "")
     auth_secret = env.get("AUTH_SECRET", "")
     webhook_key = env.get("WEBHOOK_KEY", "")
+    gtm_id = env.get("GTM_ID", "")
     return Settings(
         database_path=Path(env.get("DATABASE_PATH") or _BACKEND / "data" / "app.db"),
         service_domain=service_domain,
@@ -40,6 +44,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         mail_from=env.get("MAIL_FROM", ""),
         # Ignored on a server, which always has a domain.
         mail_console=env.get("MAIL_CONSOLE") == "1" and not service_domain,
+        gtm_id=gtm_id if _GTM_ID.fullmatch(gtm_id) else "",
         auth_secret=auth_secret if len(auth_secret) >= MIN_AUTH_SECRET else "",
         resend_api_key=env.get("RESEND_API_KEY", ""),
         turnstile_secret=env.get("TURNSTILE_SECRET_KEY", ""),
