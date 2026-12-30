@@ -11,13 +11,15 @@ class MigrationError(Exception):
     pass
 
 
-def connect(path: Path) -> sqlite3.Connection:
+def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
     """The only way to open the database: foreign keys are off by default.
 
     The connection is in autocommit mode, so transactions are explicit.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, isolation_level=None)
+    con = sqlite3.connect(
+        path, isolation_level=None, check_same_thread=check_same_thread
+    )
     try:
         con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         con.execute("PRAGMA foreign_keys = ON")

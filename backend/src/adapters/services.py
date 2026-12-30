@@ -1,0 +1,85 @@
+"""Turnstile and Resend. Both are fixed hosts, so this is not the SSRF-safe GET."""
+
+import asyncio
+import json
+import ssl
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
+from urllib.parse import urlencode
+
+import httpcore
+
+from core.auth import Locale, login_mail
+
+SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+RESEND_URL = "https://api.resend.com/emails"
+TIMEOUT_SECONDS = 10.0
+_MAX_RESPONSE = 64_000
+
+# Loading the trust store blocks the event loop, so it is done once.
+_SSL_CONTEXT = ssl.create_default_context()
+
+# (url, headers, body) -> (status, body). Redirects are not followed.
+Post = Callable[[str, dict[str, str], bytes], Awaitable[tuple[int, bytes]]]
+
+
+class ServiceError(Exception):
+    """The message is a classification code, safe to log."""
+
+
+async def post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:
+    try:
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            async with httpcore.AsyncConnectionPool(ssl_context=_SSL_CONTEXT) as pool:
+                async with pool.stream(
+                    "POST",
+                    url,
+                    headers={"User-Agent": "special-palm-tree", **headers},
+                    content=body,
+                ) as response:
+                    data = bytearray()
+                    async for chunk in response.aiter_stream():
+                        data += chunk
+                        if len(data) > _MAX_RESPONSE:
+                            raise ServiceError("too_large")
+                    return response.status, bytes(data)
+    except TimeoutError as error:
+        raise ServiceError("timeout") from error
+    except (httpcore.NetworkError, httpcore.ProtocolError) as error:
+        raise ServiceError("network") from error
+    except httpcore.TimeoutException as error:
+        raise ServiceError("timeout") from error
+
+
+async def verify_turnstile(send: Post, secret: str, token: str, ip: str) -> bool:
+    """False for a rejected token. ServiceError if there was no verdict."""
+    form = {"secret": secret, "response": token, "remoteip": ip}
+    status, body = await send(
+        SITEVERIFY_URL,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+        urlencode(form, errors="replace").encode(),
+    )
+    if status != 200:
+        raise ServiceError(f"http_{status}")
+    try:
+        result: object = json.loads(body)
+    except ValueError as error:
+        raise ServiceError("bad_response") from error
+    return (
+        isinstance(result, dict)
+        and cast("dict[str, Any]", result).get("success") is True
+    )
+
+
+async def send_login_mail(
+    send: Post, api_key: str, sender: str, to: str, code: str, locale: Locale
+) -> None:
+    subject, text = login_mail(code, locale)
+    message = {"from": sender, "to": [to], "subject": subject, "text": text}
+    status, _ = await send(
+        RESEND_URL,
+        {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json.dumps(message).encode(),
+    )
+    if not 200 <= status < 300:
+        raise ServiceError(f"http_{status}")
