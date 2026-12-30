@@ -7,6 +7,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterable, Iterator
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 
@@ -76,6 +77,12 @@ class Handler(BaseHTTPRequestHandler):
         }
         if self.path in redirects:
             status, headers, body = 302, {"Location": redirects[self.path]}, b""
+        elif self.path == "/conditional":
+            headers = {"ETag": '"v1"', "Last-Modified": "yesterday"}
+            if self.headers["If-None-Match"] == '"v1"':
+                status, body = 304, b""
+        elif self.path == "/limited":
+            status, headers, body = 429, {"Retry-After": "60"}, b""
         elif self.path == "/gzip":
             headers, body = {"Content-Encoding": "gzip"}, gzip.compress(b"x" * 10)
         elif self.path == "/big":
@@ -355,3 +362,24 @@ def test_path_and_query_reach_the_server_unchanged(port: int, path: str) -> None
         fetch_bytes(f"http://feed.test{path}", resolve=resolve, dial=Dialer(port))
     )
     assert Handler.seen == [(path, "feed.test", "identity")]
+
+
+def test_conditional_request(port: int) -> None:
+    fetch = partial(http.fetch_page, resolve=answers([PUBLIC]), dial=Dialer(port))
+    url = "http://feed.test/conditional"
+
+    first = asyncio.run(fetch(url))
+    again = asyncio.run(fetch(url, etag=first.etag))
+
+    assert (first.etag, first.last_modified) == ('"v1"', "yesterday")
+    assert (first.not_modified, first.body) == (False, b"hello")
+    assert (again.not_modified, again.body) == (True, b"")
+
+
+def test_reports_retry_after(port: int) -> None:
+    fetch = partial(http.fetch_page, resolve=answers([PUBLIC]), dial=Dialer(port))
+
+    with pytest.raises(FeedError) as error:
+        asyncio.run(fetch("http://feed.test/limited"))
+
+    assert (error.value.code, error.value.retry_after) == ("http_429", "60")

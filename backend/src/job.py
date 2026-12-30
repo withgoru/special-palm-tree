@@ -5,7 +5,7 @@ import fcntl
 import time
 from functools import partial
 
-from adapters.collect import collect_pending
+from adapters.collect import collect_due
 from adapters.config import Settings, load_settings
 from adapters.http import fetch_page
 
@@ -24,7 +24,7 @@ def run(settings: Settings) -> str:
         except BlockingIOError:
             return "job status=skipped reason=already_running"
         fetch = partial(fetch_page, service_domain=settings.service_domain)
-        return asyncio.run(collect_pending(settings.database_path, fetch, _now))
+        return asyncio.run(collect_due(settings.database_path, fetch, _now))
 
 
 if __name__ == "__main__":

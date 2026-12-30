@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from adapters.db import write
 from core.auth import DAY
 from core.items import Row
+from core.schedule import INTERVAL, MAX_CRASHES, MAX_FAILURES, retry_delay
 from core.subscribe import ADDS_PER_DAY, MAX_FEEDS, MAX_FEEDS_PER_USER
 
 RATE_KIND = "feed_add"
-# A first collection that dies this often without a reason is given up.
-MAX_CRASHES = 3
-# Before the next attempt at a feed whose collection did not finish.
-RETRY_SECONDS = 30 * 60
+# app_state: when a collection run last reached its end (unix seconds).
+COLLECTED_AT = "collected_at"
 
 
 class Refused(Exception):
@@ -28,6 +27,19 @@ class Subscription:
     last_error: str | None
     last_success_at: int | None
     notify: bool
+
+
+@dataclass(frozen=True)
+class Claim:
+    """A feed taken for one attempt."""
+
+    id: int
+    url: str
+    initialized_at: int | None  # None: the first-collection rules apply
+    etag: str | None
+    last_modified: str | None
+    failures: int  # including this attempt until it succeeds
+    claimed_at: int
 
 
 _SELECT = (
@@ -175,19 +187,23 @@ def resume(
 
 
 def give_up_crashed(con: sqlite3.Connection, now: int) -> None:
+    """Mark feeds that kept killing the job before it could save a reason."""
     con.execute(
         "UPDATE feeds SET status = 'error', last_error = 'failed' "
-        "WHERE status = 'pending' AND fail_count >= ? AND next_fetch_at <= ?",
-        (MAX_CRASHES, now),
+        "WHERE next_fetch_at <= ? "
+        "AND ((status = 'pending' AND fail_count >= ?) "
+        "OR (status = 'ok' AND fail_count >= ?))",
+        (now, MAX_CRASHES, MAX_FAILURES),
     )
 
 
-def claim_pending(con: sqlite3.Connection, now: int) -> tuple[int, str] | None:
-    """Take the longest-waiting pending feed, counting the attempt beforehand."""
+def claim_due(con: sqlite3.Connection, now: int) -> Claim | None:
+    """Take a due feed, pending ones first, counting the attempt beforehand."""
     with write(con):
         row = con.execute(
-            "SELECT id, url FROM feeds WHERE status = 'pending' AND next_fetch_at <= ? "
-            "ORDER BY next_fetch_at, id LIMIT 1",
+            "SELECT id, url, initialized_at, etag, last_modified, fail_count "
+            "FROM feeds WHERE status != 'stopped' AND next_fetch_at <= ? "
+            "ORDER BY status = 'pending' DESC, next_fetch_at, id LIMIT 1",
             (now,),
         ).fetchone()
         if row is None:
@@ -195,31 +211,59 @@ def claim_pending(con: sqlite3.Connection, now: int) -> tuple[int, str] | None:
         con.execute(
             "UPDATE feeds SET next_fetch_at = ?, fail_count = fail_count + 1 "
             "WHERE id = ?",
-            (now + RETRY_SECONDS, row[0]),
+            (now + retry_delay(row[5]), row[0]),
         )
-    return row[0], row[1]
+    return Claim(*row[:5], failures=row[5] + 1, claimed_at=now)
 
 
-def save_first(
-    con: sqlite3.Connection, feed_id: int, title: str, rows: list[Row], now: int
+def _succeed(
+    con: sqlite3.Connection,
+    claim: Claim,
+    title: str,
+    etag: str | None,
+    last_modified: str | None,
+    now: int,
 ) -> bool:
-    """Store a first collection. False if the feed is no longer waiting for one."""
+    """False if the feed is gone, stopped, or was reset during the fetch."""
+    updated = con.execute(
+        "UPDATE feeds SET status = 'ok', title = coalesce(?, title), "
+        "etag = ?, last_modified = ?, initialized_at = coalesce(initialized_at, ?), "
+        "last_success_at = ?, next_fetch_at = ?, fail_count = 0, last_error = NULL "
+        "WHERE id = ? AND status != 'stopped' AND initialized_at IS ?",
+        (
+            title or None,
+            etag,
+            last_modified,
+            now,
+            now,
+            claim.claimed_at + INTERVAL,
+            claim.id,
+            claim.initialized_at,
+        ),
+    )
+    return updated.rowcount == 1
+
+
+def save_items(
+    con: sqlite3.Connection,
+    claim: Claim,
+    title: str,
+    rows: list[Row],
+    etag: str | None,
+    last_modified: str | None,
+    now: int,
+) -> None:
+    """Store a successful collection. Items already stored are left as they are."""
     with write(con):
-        updated = con.execute(
-            "UPDATE feeds SET status = 'ok', title = coalesce(?, title), "
-            "initialized_at = ?, last_success_at = ?, fail_count = 0, "
-            "last_error = NULL WHERE id = ? AND status = 'pending'",
-            (title or None, now, now, feed_id),
-        )
-        if updated.rowcount == 0:
-            return False
+        if not _succeed(con, claim, title, etag, last_modified, now):
+            return
         con.executemany(
             "INSERT INTO items (feed_id, dedupe_key, url, title, summary, "
             "published_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (feed_id, dedupe_key) DO NOTHING",
             [
                 (
-                    feed_id,
+                    claim.id,
                     row.dedupe_key,
                     row.url,
                     row.title,
@@ -230,12 +274,73 @@ def save_first(
                 for row in rows
             ],
         )
-    return True
 
 
-def save_failure(con: sqlite3.Connection, feed_id: int, code: str) -> None:
+def save_not_modified(
+    con: sqlite3.Connection,
+    claim: Claim,
+    etag: str | None,
+    last_modified: str | None,
+    now: int,
+) -> None:
+    """A 304. It keeps the validators that the response did not repeat."""
+    _succeed(
+        con,
+        claim,
+        "",
+        etag or claim.etag,
+        last_modified or claim.last_modified,
+        now,
+    )
+
+
+def known_keys(con: sqlite3.Connection, feed_id: int, keys: list[str]) -> set[str]:
+    marks = ",".join("?" * len(keys))
+    rows = con.execute(
+        "SELECT dedupe_key FROM items "  # noqa: S608
+        f"WHERE feed_id = ? AND dedupe_key IN ({marks})",
+        (feed_id, *keys),
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def stored_today(con: sqlite3.Connection, claim: Claim, now: int) -> int:
+    """Items of the last day, without those of the first collection."""
+    (count,) = con.execute(
+        "SELECT count(*) FROM items WHERE feed_id = ? AND created_at > ?",
+        (claim.id, max(now - DAY, claim.initialized_at or 0)),
+    ).fetchone()
+    return count
+
+
+def stop(con: sqlite3.Connection, feed_id: int) -> None:
     con.execute(
-        "UPDATE feeds SET status = 'error', last_error = ? "
-        "WHERE id = ? AND status = 'pending'",
-        (code, feed_id),
+        "UPDATE feeds SET status = 'stopped', fail_count = 0, last_error = NULL "
+        "WHERE id = ?",
+        (feed_id,),
+    )
+
+
+def save_failure(
+    con: sqlite3.Connection, claim: Claim, code: str, not_before: int
+) -> None:
+    """Keep the reason. The next attempt was already set when the feed was claimed.
+
+    A first collection shows the error at once, a collected feed after
+    MAX_FAILURES in a row.
+    """
+    error = claim.initialized_at is None or claim.failures >= MAX_FAILURES
+    con.execute(
+        "UPDATE feeds SET status = CASE WHEN ? THEN 'error' ELSE status END, "
+        "last_error = ?, next_fetch_at = max(next_fetch_at, ?) "
+        "WHERE id = ? AND status != 'stopped'",
+        (error, code, not_before, claim.id),
+    )
+
+
+def record_collected(con: sqlite3.Connection, now: int) -> None:
+    con.execute(
+        "INSERT INTO app_state (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        (COLLECTED_AT, str(now)),
     )

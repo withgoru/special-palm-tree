@@ -238,7 +238,7 @@ VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. 
 
 로컬에서 화면으로 로그인하려면 `frontend/.env.example`을 `.env`로 복사하고(Cloudflare 시험용 site key), API의 `AUTH_SECRET`에는 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 
-- `python src/job.py`는 처음 수집을 기다리는 피드를 최대 3개 가져와 `job status=ok feeds=… failed=…`처럼 개수와 상태 코드만 출력한다. 설치 때 넣던 `FEED_URL`은 더 쓰지 않는다(남아 있어도 무시한다). 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
+- `python src/job.py`는 수집 시각이 된 피드를 최대 3개(처음 수집을 기다리는 피드 먼저) 가져와 `job status=ok feeds=… failed=…`처럼 개수와 상태 코드만 출력한다(새 글이 폭주해 멈춘 피드가 있으면 `stopped=…`가 붙는다). 설치 때 넣던 `FEED_URL`은 더 쓰지 않는다(남아 있어도 무시한다). 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
 - 외부 요청은 환경의 HTTP 프록시를 쓰지 않는다. 프록시로만 밖에 나갈 수 있는 곳에서는 작업이 실패한다.
 - 압축 응답(`Content-Encoding`)은 `unsupported_encoding`으로 거부한다.
 
