@@ -1,5 +1,7 @@
 /** The sign-in calls of /api (backend/src/api/auth.py and me.py) and what their answers mean. */
 
+import { isLocale, type Locale } from '#lib/i18n/locale.js';
+
 type Fetch = typeof fetch;
 
 /** How long "send again" stays disabled (user-flow.md section 2). */
@@ -33,7 +35,8 @@ export async function requestCode(
 
 export async function verifyCode(
 	fetcher: Fetch,
-	body: { email: string; code: string; locale: string }
+	// locale: a choice, which the account takes over. shown_locale: for a new account only.
+	body: { email: string; code: string; locale?: Locale; shown_locale: Locale }
 ) {
 	const { ok, error } = await send(fetcher, '/api/auth/verify', body);
 	if (ok) return 'signed_in';
@@ -43,13 +46,18 @@ export async function verifyCode(
 }
 
 /** 'unknown' when the server gave no verdict: that is not the same as signed out. */
-export async function getSession(fetcher: Fetch) {
+export async function getSession(
+	fetcher: Fetch
+): Promise<{ state: 'in' | 'out' | 'unknown'; locale?: Locale }> {
 	try {
 		const response = await fetcher('/api/me');
-		if (response.status === 401) return 'out';
-		return response.ok ? 'in' : 'unknown';
+		if (response.status === 401) return { state: 'out' };
+		if (!response.ok) return { state: 'unknown' };
+		const data = (await response.json()) as { locale?: unknown } | null;
+		const locale = data?.locale;
+		return { state: 'in', locale: isLocale(locale) ? (locale as Locale) : undefined };
 	} catch {
-		return 'unknown';
+		return { state: 'unknown' };
 	}
 }
 

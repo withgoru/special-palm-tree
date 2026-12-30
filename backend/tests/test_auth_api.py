@@ -177,6 +177,30 @@ def test_existing_account_needs_no_invite(world: World) -> None:
     assert client.get("/api/me").json()["locale"] == "ko"
 
 
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ({"shown_locale": "ko"}, "ko"),
+        ({"locale": "en", "shown_locale": "ko"}, "en"),
+        ({}, "en"),
+    ],
+)
+def test_new_account_language(world: World, sent: dict[str, str], stored: str) -> None:
+    world.invite()
+    client = world.client()
+    ask(client)
+    assert check(client, world.mails[0]["code"], **sent).status_code == 200
+    assert client.get("/api/me").json()["locale"] == stored
+
+
+def test_shown_language_keeps_an_existing_account(world: World) -> None:
+    world.sql("INSERT INTO users (email, locale) VALUES (?, 'ko')", EMAIL)
+    client = world.client()
+    ask(client)
+    assert check(client, world.mails[0]["code"], shown_locale="en").status_code == 200
+    assert client.get("/api/me").json()["locale"] == "ko"
+
+
 def test_code_is_bound_to_address_and_browser(world: World) -> None:
     world.invite()
     world.invite("b@example.com")

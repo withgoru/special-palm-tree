@@ -14,6 +14,7 @@
 	import Turnstile from '#lib/components/Turnstile.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { pickedLocale } from '#lib/i18n/locale.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -105,7 +106,12 @@
 		}
 		busy = true;
 		problem = undefined;
-		const result = await verifyCode(fetch, { email: email.trim(), code, locale: getLocale() });
+		const result = await verifyCode(fetch, {
+			email: email.trim(),
+			code,
+			locale: pickedLocale(),
+			shown_locale: getLocale()
+		});
 		if (result === 'signed_in') {
 			// A full load, so that nothing from before sign-in stays. busy stays on until then.
 			location.replace(resolve('/'));
@@ -210,7 +216,9 @@
 						required
 						class="tracking-[0.35em]"
 						aria-invalid={problem === 'code'}
-						aria-describedby={problem === 'code' ? 'form-error code-help' : 'code-help'}
+						aria-describedby={problem === 'code'
+							? 'form-error code-sent code-help'
+							: 'code-sent code-help'}
 						oninput={() => {
 							code = toCode(code);
 							if (problem === 'code') problem = undefined;

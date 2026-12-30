@@ -56,7 +56,10 @@ class CodeRequest(BaseModel):
 class CodeCheck(BaseModel):
     email: Email
     code: Annotated[str, Field(max_length=16)]
+    # A choice made on the screen: the account takes it over.
     locale: str | None = None
+    # The language the screen was in: used only for a new account.
+    shown_locale: str | None = None
 
 
 def _set_cookie(response: Response, name: str, value: str, max_age: int) -> None:
@@ -174,6 +177,7 @@ def verify_code(
             code_hash=keyed_hash(secret, "code", challenge_hash, body.code),
             session_hash=token_hash(token),
             locale=None if body.locale is None else normalize_locale(body.locale),
+            shown_locale=normalize_locale(body.shown_locale),
             signup_open=_signup_open(ctx),
         )
     except InvalidCode as error:

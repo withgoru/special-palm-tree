@@ -8,7 +8,7 @@ const offline = vi.fn<typeof fetch>(async () => {
 });
 
 const request = { email: 'a@example.com', turnstile_token: 't', locale: 'ko' };
-const check = { email: 'a@example.com', code: '012345', locale: 'ko' };
+const check = { email: 'a@example.com', code: '012345', shown_locale: 'ko' } as const;
 
 describe('requestCode', () => {
 	it('posts JSON to the API', async () => {
@@ -54,11 +54,16 @@ describe('getSession', () => {
 		[401, 'out'],
 		[500, 'unknown']
 	])('maps %i to %s', async (status, expected) => {
-		expect(await getSession(answer(status, {}))).toBe(expected);
+		expect((await getSession(answer(status, {}))).state).toBe(expected);
+	});
+
+	it('reads the account locale', async () => {
+		expect(await getSession(answer(200, { locale: 'ko' }))).toEqual({ state: 'in', locale: 'ko' });
+		expect((await getSession(answer(200, { locale: 'fr' }))).locale).toBeUndefined();
 	});
 
 	it('does not sign out without a network', async () => {
-		expect(await getSession(offline)).toBe('unknown');
+		expect(await getSession(offline)).toEqual({ state: 'unknown' });
 	});
 });
 

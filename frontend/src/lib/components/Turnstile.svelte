@@ -15,11 +15,16 @@
 	let api: Turnstile | undefined;
 	let id: string | undefined;
 	let gone = false;
+	let showing = false;
 
 	async function show() {
+		// A second press while the script loads must not render a second widget.
+		if (showing) return;
+		showing = true;
 		try {
 			api = await loadTurnstile();
 		} catch {
+			showing = false;
 			if (!gone) onfail('load');
 			return;
 		}
@@ -38,6 +43,7 @@
 				return true;
 			}
 		});
+		showing = false;
 	}
 
 	/** A token works once, so a new one is needed after each request. */
