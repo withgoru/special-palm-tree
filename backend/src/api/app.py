@@ -1,27 +1,49 @@
 """FastAPI application."""
 
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from functools import partial
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from adapters.config import Settings, load_settings
+from adapters.db import connect
+from adapters.feed_store import last_collected
 from adapters.http import fetch_page
 from adapters.services import Post, post
 from api import auth, feeds, items, me
-from api.deps import ApiError, Context
+from api.deps import ApiError, Context, Ctx
 from core.fetch import Fetch
 from core.origin import is_own_origin
 
 router = APIRouter(prefix="/api")
+health_router = APIRouter()
 
 
 @router.get("/ping")
 async def ping() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# Collection runs every minute; the monitor hears of it after an hour without one.
+STALE_AFTER = 3600
+
+
+# Outside /api, so Caddy names the path (deploy/Caddyfile). Some monitors send HEAD.
+@health_router.api_route("/health", methods=["GET", "HEAD"])
+def health(ctx: Ctx) -> PlainTextResponse:
+    try:
+        with closing(connect(ctx.settings.database_path)) as con:
+            collected = last_collected(con)
+    except sqlite3.Error, ValueError:
+        collected = None
+    if collected is None or ctx.now() - collected > STALE_AFTER:
+        return PlainTextResponse("stale", status_code=503)
+    return PlainTextResponse("ok")
 
 
 def _error(status: int, code: str) -> JSONResponse:
@@ -62,6 +84,7 @@ def create_app(
         return _error(400, "invalid_request")
 
     app.include_router(router)
+    app.include_router(health_router)
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(feeds.router)

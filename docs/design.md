@@ -86,7 +86,7 @@ docs/
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
-- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표를 내보내고, 복구 뒤 해당 계정을 다시 삭제하고 내보낸 행을 `deleted_accounts`에 다시 넣는다.
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표와 ID 카운터(`sqlite_sequence`)를 내보내고, 복구 뒤 둘을 되돌려 넣고 해당 계정을 다시 삭제한다([operations.md](operations.md) "복구").
 - 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
@@ -247,7 +247,7 @@ docs/
 
 - `/api/auth/*`를 뺀 모든 API는 세션이 없으면 거부한다. 정적 화면에는 데이터를 넣지 않는다.
 - 세션 쿠키는 `__Host-` 접두사에 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
-- 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고, 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
+- 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고(Caddy 오류 로그의 접속 IP는 예외이며, 서버 로그는 30일 안에 지운다), 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
 - 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 Caddy가 넘긴 접속 주소를 HMAC해서 저장한다. uvicorn은 `127.0.0.1`의 프록시 헤더만 믿고, Caddy는 클라이언트가 보낸 `X-Forwarded-For`를 버린다.
 - Resend API 키, HMAC secret, webhook 암호화 키, Turnstile secret은 VM의 secret 파일(root 소유, 서비스 계정만 읽기)에만 둔다.
 - 상태를 바꾸는 요청은 `Origin`을 확인한다.

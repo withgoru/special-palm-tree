@@ -31,7 +31,7 @@
 	"privacy_purpose_term": "Why",
 	"privacy_purpose": "Signing in, collecting and delivering feeds, and preventing abuse.",
 	"privacy_retention_term": "How long",
-	"privacy_retention": "Until you delete your account. After deletion, data stays in backups for up to 30 days. Hashed login code records, including the IP hash, are cleared by a daily cleanup once they are 24 hours old.",
+	"privacy_retention": "Until you delete your account. After deletion, data stays in backups for up to 30 days. Hashed login code records, including the IP hash, are cleared by a daily cleanup once they are 24 hours old. Server logs, which can include your IP address when an error occurs, are kept for up to 30 days.",
 	"privacy_processors_term": "External processors",
 	"privacy_processors": "Google Cloud, Cloudflare Turnstile, Resend and Discord. The server is in the United States.",
 	"privacy_deletion_term": "How to delete",
