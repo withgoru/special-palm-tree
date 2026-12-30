@@ -282,6 +282,28 @@ sudo python3 -I /usr/local/lib/spt/deploy.py rollback
 
 바로 전 버전으로 한 번만 되돌린다. `main`에 새 커밋이 생길 때까지 되돌린 커밋을 다시 배포하지 않는다. DB는 되돌리지 않는다(마이그레이션 규칙상 이전 코드도 동작해야 한다). 문제가 된 변경은 `main`에서 되돌리는 PR을 올린다.
 
+## service worker 해제
+
+앱의 service worker(`frontend/src/service-worker/`)는 브라우저에 남는다. **service worker가 없는 릴리스로 되돌리면 옛 SW가 계속 동작한다.** 이때 `/service-worker.js`는 파일이 없어 앱 화면(HTML)이 나가므로 브라우저는 갱신에 실패하고 옛 것을 지키며, 오프라인이거나 3초 안에 응답이 없으면 옛 화면을 보여준다. SW 자체에 문제가 있을 때도 아래로 지운다.
+
+`main`에 PR로 반영한다(머지하면 자동 배포된다. "롤백" 명령만으로는 해제되지 않는다).
+
+1. 앱의 SW를 빌드에서 뺀다. 이미 없으면 건너뛴다. 남기면 2의 파일과 같은 이름이 된다.
+
+   ```bash
+   git rm -r frontend/src/service-worker frontend/src/lib/offline.ts frontend/src/lib/offline.test.ts
+   ```
+
+   `frontend/package.json`의 `check`에서 `&& tsc -p src/service-worker`를 지운다.
+
+2. 해제용 SW를 같은 주소에 둔다. `frontend/pwa/kill-switch-sw.js`가 없는 커밋이면 `git log --all -- frontend/pwa/kill-switch-sw.js`에서 꺼낸다.
+
+   ```bash
+   cp frontend/pwa/kill-switch-sw.js frontend/static/service-worker.js
+   ```
+
+배포 뒤 사용자가 앱을 열면 브라우저가 새 파일을 받아 바로 적용하고, 캐시를 모두 지운 뒤 등록을 없앤다. 열려 있던 화면은 다시 불러올 때부터 SW 없이 동작한다. 한동안 열지 않은 기기를 위해 **이 파일은 SW를 다시 넣을 때까지 지우지 않는다.** SW를 다시 넣을 때는 `static/service-worker.js`를 지우고 1의 변경을 되돌린다.
+
 ## `deploy/` 변경 반영
 
 `deploy/`의 파일(설치 스크립트, unit, Caddyfile, 배포·백업 코드)은 **자동으로 반영되지 않는다.** `main`의 코드가 root 권한을 얻지 못하게 하기 위해서다. 바뀐 내용을 확인한 뒤 다시 설치한다.

@@ -1,0 +1,10 @@
+<!-- The source of static/icons/*.png, drawn for this app: a palm crown over the lines of a list.
+     icon-192, icon-512: as here. icon-maskable-512, apple-touch-icon (180px): no rx, and the group
+     scaled by 0.8 and 0.95 around (256, 265). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+	<rect width="512" height="512" rx="96" fill="#3d5a80" />
+	<g fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round">
+		<path d="M256 214C236 140 176 112 118 140M256 214C276 140 336 112 394 140M256 214C206 184 148 200 132 250M256 214C306 184 364 200 380 250" />
+		<path d="M164 300h184M164 350h184M164 400h116" />
+	</g>
+</svg>

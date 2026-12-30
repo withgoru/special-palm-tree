@@ -287,6 +287,7 @@ docs/
 - XML 외부 엔티티와 엔티티 확장을 끈다.
 - 보안 헤더는 Caddy가 정적 응답과 API 응답에 붙인다. `Content-Security-Policy`(`script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com`과 필요한 해시, `frame-src https://challenges.cloudflare.com`, `frame-ancestors 'none'`. Turnstile 출처는 구현 때 공식 문서로 확인), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 설정한다(화면 빌드가 만드는 스크립트 해시 포함). API에는 `Cache-Control: no-store`를 더한다.
 - 화면 빌드는 `index.html`(소개 페이지, 한국어로 만들고 브라우저에서 언어를 바꾼다)과 `200.html`(앱 셸)을 낸다. Caddy는 파일이 없는 경로에 `200.html`을 준다. CSP는 두 파일의 inline script 해시를 모두 담는다. 로그인한 적이 있는 브라우저는 `localStorage`의 `signed-in` 표시(계정 정보 없음)를 `app.html`의 스크립트가 읽어 `/`를 그리기 전에 `/posts`로 보낸다. 세션 확인은 그대로 API가 한다.
+- **PWA 껍데기(issue #72):** `manifest.webmanifest`의 시작 경로는 `/posts`다. service worker는 `200.html`과 빌드의 JS·CSS를 버전별 캐시에 담고, 상태나 MIME이 하나라도 틀리면 설치하지 않는다. 글꼴은 쓸 때 담는다. 앱 경로의 탐색은 네트워크 먼저이고, 실패, 5xx, 3초 초과면 캐시의 `200.html`을 준다. `/`, `/api`, `/health`, 외부 출처는 다루지 않고, 네트워크에서 받은 HTML은 저장하지 않는다. 새 버전은 앱을 모두 닫은 뒤 적용된다. 지우는 절차는 [operations.md](operations.md) "service worker 해제".
 - 운영에서는 FastAPI의 `docs_url`, `redoc_url`, `openapi_url`을 끈다.
 - DB에는 바인딩 변수로만 값을 넣고, `filter`와 `cursor`는 검증한다.
 - Discord로 보내는 제목과 요약은 Markdown을 이스케이프해 위장 링크를 막고, `allowed_mentions`는 `{"parse": []}`로 한다.
