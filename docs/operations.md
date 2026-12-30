@@ -119,7 +119,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 아래 값이 없어도 API는 뜨고 `/api/ping`은 동작하지만, 코드 요청과 확인은 `503`(`unavailable`)으로 거부한다. 이 절차도 실제 계정에서 **확인 안 됨**이다.
 
 1. **Resend:** 계정을 만들고 Domains에서 보유 도메인(또는 하위 도메인)을 추가한다. 화면에 나온 DNS 레코드를 DNS에 넣고 "Verified"가 될 때까지 기다린다. API Keys에서 "Sending access" 권한만 주고, 그 도메인으로 제한한 키를 만든다.
-2. **Turnstile:** Cloudflare 대시보드 → Turnstile → 위젯 추가, 호스트 이름에 `DOMAIN`을 넣는다. Secret key는 아래 secret 파일에 넣는다. Site key는 비밀이 아니며 로그인 화면을 만들 때 쓴다.
+2. **Turnstile:** Cloudflare 대시보드 → Turnstile → 위젯 추가, 호스트 이름에 `DOMAIN`을 넣는다. Secret key는 아래 secret 파일에, Site key는 `app.env`의 `TURNSTILE_SITE_KEY`에 넣는다(아래 "Turnstile site key").
 3. VM에 값을 넣고 다시 시작한다. `secrets.env`에는 `AUTH_SECRET`(`openssl rand -hex 32`의 결과, 32자 미만이면 없는 것으로 본다), `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`를, `app.env`에는 `MAIL_FROM`(인증한 도메인의 주소)과 `SIGNUP_MODE=invite`를 넣는다. 예전에 설치한 VM의 파일에는 이 줄이 없으니 직접 더한다(`install.sh`는 있는 파일을 덮어쓰지 않는다).
 
    ```bash
@@ -138,7 +138,15 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
    sqlite> .quit
    ```
 
-5. **시험 발송:** 로그인 화면이 생기기 전에는 Turnstile 토큰을 만들 수 없으므로, Resend 키와 도메인은 Resend 대시보드의 로그(또는 Resend의 API 시험)로 확인하고, 화면이 생긴 뒤 초대한 주소로 코드를 받아 본다. 실패는 `journalctl -u spt-api`에 `auth mail status=failed reason=…`로 남는다(주소와 코드는 남기지 않는다).
+5. **시험 발송:** 로그인 화면에서 초대한 주소로 코드를 받아 본다. 실패는 `journalctl -u spt-api`에 `auth mail status=failed reason=…`로 남는다(주소와 코드는 남기지 않는다).
+
+### Turnstile site key
+
+site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo에 적지 않는다. VM의 `/etc/spt/app.env`에 `TURNSTILE_SITE_KEY=값`(따옴표 없이)으로 두면, 배포가 화면을 빌드할 때 `VITE_TURNSTILE_SITE_KEY`로 넘긴다. 값이 없으면 빌드는 되지만 로그인 화면에서 코드를 요청할 수 없다. 영문, 숫자, `-`, `_` 밖의 글자가 있으면 배포가 `bad_site_key`로 실패한다.
+
+- 값은 **빌드할 때** 들어간다. 이미 배포한 커밋은 값을 바꿔도 다시 빌드하지 않고, 다음 `main` 커밋부터 반영된다.
+- 처음 설치할 때는 7단계에서 `app.env`에 함께 넣는다.
+- 이미 설치한 VM은 이 기능을 머지하기 **전에** `app.env`에 값을 넣고 `sudo systemctl disable --now spt-deploy.timer`로 자동 배포를 멈춘다. 머지한 뒤 아래 "`deploy/` 변경 반영"을 실행하면 타이머가 다시 켜지고 새 `deploy.py`가 값을 넣어 빌드한다.
 
 ## 배포 동작
 
@@ -228,7 +236,7 @@ VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. 
 | `AUTH_SECRET` | 없음 | 코드·주소·IP의 HMAC 키(32자 이상) |
 | `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` | 없음 | 외부 서비스 키 |
 
-로컬에서 로그인하려면 `AUTH_SECRET`에 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
+로컬에서 화면으로 로그인하려면 `frontend/.env.example`을 `.env`로 복사하고(Cloudflare 시험용 site key), API의 `AUTH_SECRET`에는 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 
 - `python src/job.py`는 처음 수집을 기다리는 피드를 최대 3개 가져와 `job status=ok feeds=… failed=…`처럼 개수와 상태 코드만 출력한다. 설치 때 넣던 `FEED_URL`은 더 쓰지 않는다(남아 있어도 무시한다). 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
 - 외부 요청은 환경의 HTTP 프록시를 쓰지 않는다. 프록시로만 밖에 나갈 수 있는 곳에서는 작업이 실패한다.

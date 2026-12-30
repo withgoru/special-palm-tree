@@ -146,6 +146,7 @@ def log_in(
     code_hash: str,
     session_hash: str,
     locale: Locale | None,
+    shown_locale: Locale,
     signup_open: bool,
 ) -> None:
     """Use the code, create the account if needed, and start a session."""
@@ -163,7 +164,7 @@ def log_in(
                 "INSERT INTO users (email, locale, created_at) SELECT ?, ?, ? "
                 "WHERE (SELECT count(*) FROM users) < ? "
                 "AND (? OR EXISTS (SELECT 1 FROM invites WHERE email = ?))",
-                (email, locale or "en", now, MAX_USERS, signup_open, email),
+                (email, locale or shown_locale, now, MAX_USERS, signup_open, email),
             )
             if created.rowcount != 1 or created.lastrowid is None:
                 if signup_open or _exists(

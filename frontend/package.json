@@ -10,7 +10,7 @@
 		"dev": "vite dev",
 		"build": "vite build && node scripts/write-headers.js",
 		"preview": "vite preview",
-		"prepare": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy localStorage custom-browserLanguage baseLocale && svelte-kit sync",
+		"prepare": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy custom-preferred baseLocale && svelte-kit sync",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",

@@ -7,7 +7,7 @@ import os
 import sqlite3
 import time
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -76,6 +76,37 @@ def test_csp_does_not_follow_links(tmp_path: Path) -> None:
     (tmp_path / "_headers").symlink_to(tmp_path / "real")
     with pytest.raises(deploy.DeployError):
         deploy.read_csp(tmp_path / "_headers")
+
+
+def test_site_key(tmp_path: Path) -> None:
+    app_env = tmp_path / "app.env"
+    assert deploy.read_site_key(app_env) == ""
+    app_env.write_text("# TURNSTILE_SITE_KEY=comment\nTURNSTILE_SITE_KEY=0x4AAA_b-1 \n")
+    assert deploy.read_site_key(app_env) == "0x4AAA_b-1"
+    app_env.write_text('TURNSTILE_SITE_KEY="quoted"\n')
+    with pytest.raises(deploy.DeployError):
+        deploy.read_site_key(app_env)
+
+
+def test_build_gets_the_site_key(tmp_path: Path) -> None:
+    app_env = tmp_path / "app.env"
+    app_env.write_text("TURNSTILE_SITE_KEY=public-key\n")
+    seen: list[Mapping[str, str]] = []
+
+    class Recorder(deploy.System):
+        def _sandboxed(
+            self,
+            user: str,
+            argv: Sequence[str],
+            cwd: Path,
+            env: Mapping[str, str],
+            properties: Sequence[str],
+        ) -> None:
+            seen.append(env)
+
+    Recorder(deploy.Paths(app_env=app_env)).build(tmp_path / "release", NEW)
+
+    assert {env["VITE_TURNSTILE_SITE_KEY"] for env in seen} == {"public-key"}
 
 
 class FakeSystem(deploy.System):

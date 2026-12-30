@@ -2,6 +2,12 @@
 
 SvelteKit static SPA (no SSR). `npm run dev`, `npm test`, `npm run build`.
 
+## Sign-in
+
+The login screen needs the public Turnstile site key at build time, `VITE_TURNSTILE_SITE_KEY`
+(see `.env.example`). Without it the screen cannot request codes. `npm run dev` forwards `/api`
+to the backend on port 8000.
+
 ## CSP
 
 SvelteKit boots the app with an inline script whose content changes with every build.
