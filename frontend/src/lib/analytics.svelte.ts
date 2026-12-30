@@ -60,11 +60,14 @@ function clearCookies() {
 	}
 }
 
+/** Without the query string. */
+const address = () => location.origin + location.pathname;
+
 export function pageView() {
 	if (!loaded || stored() !== 'granted') return;
 	window.dataLayer?.push({
 		event: 'page_view',
-		page_location: location.origin + location.pathname,
+		page_location: address(),
 		item_type: undefined,
 		state: undefined
 	});
@@ -85,7 +88,8 @@ function load() {
 	loaded = true;
 	// What Google's snippet does, from this origin's code, so that the CSP needs no inline script.
 	window.dataLayer ??= [];
-	window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+	// The address is here too: the Google tag reads it when the container starts.
+	window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js', page_location: address() });
 	const script = document.createElement('script');
 	script.async = true;
 	script.src = `https://www.googletagmanager.com/gtm.js?id=${containerId}`;
@@ -118,7 +122,16 @@ export function choose(choice: Choice) {
 function follow(event: StorageEvent) {
 	if (event.key !== STORED && event.key !== null) return;
 	const choice = stored();
-	if (loaded && choice !== 'granted') return location.reload();
+	if (loaded && choice !== 'granted') {
+		loaded = false;
+		try {
+			// The new page removes what this one's scripts write while leaving.
+			sessionStorage.setItem(CLEAN, '1');
+		} catch {
+			// Storage is blocked.
+		}
+		return location.reload();
+	}
 	consent.choice = choice;
 	if (choice === 'granted') load();
 }

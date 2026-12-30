@@ -143,3 +143,16 @@ describe('analytics', () => {
 		expect(events()).toHaveLength(before);
 	});
 });
+
+describe('the container start', () => {
+	it('carries the address without the query', async () => {
+		const a = await import('./analytics.svelte.js');
+		await a.startAnalytics(config('GTM-ABC1'));
+		a.choose('granted');
+
+		expect(window.dataLayer?.[0]).toMatchObject({
+			event: 'gtm.js',
+			page_location: 'https://spt.example.com/feeds'
+		});
+	});
+});
