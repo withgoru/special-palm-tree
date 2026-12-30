@@ -10,6 +10,13 @@ The login screen needs the public Turnstile site key at build time, `VITE_TURNST
 (see `.env.example`). Without it the screen cannot request codes. `npm run dev` forwards `/api`
 to the backend on port 8000.
 
+## Offline shell
+
+`src/service-worker/` (logic in `src/lib/offline.ts`) is registered by SvelteKit. Under
+`npm run dev` it does nothing. To try it, serve `build/` with the server of
+`deploy/Caddyfile`. `pwa/` holds the icon source and the worker that removes the service worker
+(docs/operations.md, "service worker 해제").
+
 ## CSP
 
 SvelteKit boots the app with an inline script whose content changes with every build.
