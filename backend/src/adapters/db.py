@@ -1,6 +1,8 @@
 """SQLite connections and the migration runner."""
 
 import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 BUSY_TIMEOUT_MS = 5000
@@ -28,6 +30,19 @@ def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection
         con.close()
         raise
     return con
+
+
+@contextmanager
+def write(con: sqlite3.Connection) -> Generator[None]:
+    """A write transaction. Never hold one across a network call."""
+    # IMMEDIATE: a check and the write that depends on it cannot be interleaved.
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        con.execute("COMMIT")
+    finally:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
 
 
 def _statements(sql: str) -> list[str]:

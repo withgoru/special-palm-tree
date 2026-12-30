@@ -126,7 +126,9 @@ docs/
 ### 피드 구독
 사용자당 구독 추가는 24시간에 30번까지다. 전체 90개가 차면 새 피드는 거부하고 그렇게 알린다. 이미 있는 피드는 구독할 수 있다.
 
-**사이트 주소:** 이미 있는 피드 주소면 가져오지 않는다. 새 주소면 요청 안에서 한 번 가져온다. HTML이면 `<head>`의 `<link rel="alternate">` 가운데 첫 RSS/Atom(`application/rss+xml`, `application/atom+xml`) 주소를 골라 피드 주소로 삼는다. 상대 주소는 절대 주소로 바꾸고, 찾은 주소에도 입력과 같은 검사(SSRF 차단, 리다이렉트·크기 제한)를 다시 적용한다. 흔한 경로를 추측해 요청하지 않으며, 한 번만 따라간다. 이 요청은 구독 추가 한도에 센다. 없으면 `feed_not_found`를 돌려준다. 시간 초과, `4xx`/`5xx`, 크기 초과, HTML도 피드도 아닌 응답은 저장하지 않고 이유를 돌려준다. 한도는 요청 전에 기록한다. 중복 판정과 `feeds` 저장은 찾은 피드 주소로 한다.
+**사이트 주소:** 이미 있는 피드 주소면 가져오지 않는다. 새 주소면 요청 안에서 한 번 가져온다. HTML이면 `<head>`의 `<link rel="alternate">` 가운데 첫 RSS/Atom(`application/rss+xml`, `application/atom+xml`) 주소를 골라 피드 주소로 삼는다. 상대 주소는 절대 주소로 바꾸고, 찾은 주소에도 입력과 같은 검사(SSRF 차단, 리다이렉트·크기 제한)를 다시 적용한다. 흔한 경로를 추측해 요청하지 않으며, 한 번만 따라간다. 이 요청은 구독 추가 한도에 센다. 없으면 `feed_not_found`를 돌려준다. 시간 초과, `4xx`/`5xx`, 크기 초과, HTML도 피드도 아닌 응답은 저장하지 않고 이유를 돌려준다. 한도는 요청 전에 기록한다. 중복 판정과 `feeds` 저장은 찾은 피드 주소로 한다. 상대 주소의 기준은 리다이렉트를 마친 페이지 주소이고(`<base>`는 보지 않는다), 저장하는 주소는 입력하거나 선언된 주소를 정규화한 것이다(호스트 소문자, 기본 포트와 `#` 제거). 스킴 없는 입력은 받지 않는다.
+
+**인코딩:** XML 선언이 `EUC-KR`이나 `CP949` 계열이면 `cp949`로 풀어 UTF-8로 해석한다. DTD 거부는 그대로다. 선언 없이 HTTP 헤더에만 있는 인코딩은 읽지 않는다.
 
 새 URL이면 피드를 만들고 아래대로 수집한다. 이미 있는 피드면 구독만 추가하고, 저장돼 있는 최근 5개를 그 사용자에게 한 메시지로 보낸다.
 
@@ -191,6 +193,8 @@ docs/
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
 
+- 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
+- 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
 - 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
 

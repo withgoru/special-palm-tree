@@ -98,7 +98,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 |---|---|---|
 | 배포 | `journalctl -u spt-deploy -e` | `deploy status=ok sha=…` |
 | HTTPS | `curl https://DOMAIN/api/ping` | `{"status":"ok"}`. 브라우저에서 화면이 뜨고 콘솔에 CSP 오류가 없다 |
-| 주기 작업 | `journalctl -u spt-job -e` | `feed status=ok …` |
+| 주기 작업 | `journalctl -u spt-job -e` | `job status=ok …` |
 | 메타데이터 차단 | `sudo -u spt-app curl -m 5 http://169.254.169.254/` (`spt-build`도) | 연결 실패 |
 | 백업 | `sudo systemctl start spt-backup && journalctl -u spt-backup -e` | `backup status=ok object=…` |
 | 버킷 (Cloud Shell) | `gcloud storage ls gs://BUCKET` | 위 객체가 있다 |
@@ -221,7 +221,6 @@ VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. 
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
 | `DATABASE_PATH` | `backend/data/app.db` | SQLite 파일. 작업 잠금 파일 `job.lock`도 같은 폴더에 둔다 |
-| `FEED_URL` | `https://github.blog/feed/` | 주기 작업이 가져오는 공개 피드 |
 | `SERVICE_DOMAIN` | 없음 | 서비스 자신의 도메인(하위 도메인 포함 요청 거부). **운영에서는 반드시 넣는다**. 상태를 바꾸는 API 요청의 `Origin`은 `https://이 값`이어야 하고, 없으면 `localhost`만 받는다 |
 | `SIGNUP_MODE` | `invite` | `open`이면 누구나 가입. 그 밖의 값은 `invite` |
 | `MAIL_FROM` | 없음 | 로그인 코드의 발신 주소 |
@@ -231,7 +230,7 @@ VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. 
 
 로컬에서 로그인하려면 `AUTH_SECRET`에 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 
-- `python src/job.py`는 피드를 한 번 가져와 `feed status=ok bytes=… items=…`처럼 개수와 상태 코드만 출력한다. 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
+- `python src/job.py`는 처음 수집을 기다리는 피드를 최대 3개 가져와 `job status=ok feeds=… failed=…`처럼 개수와 상태 코드만 출력한다. 설치 때 넣던 `FEED_URL`은 더 쓰지 않는다(남아 있어도 무시한다). 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
 - 외부 요청은 환경의 HTTP 프록시를 쓰지 않는다. 프록시로만 밖에 나갈 수 있는 곳에서는 작업이 실패한다.
 - 압축 응답(`Content-Encoding`)은 `unsupported_encoding`으로 거부한다.
 

@@ -2,10 +2,9 @@
 
 import hmac
 import sqlite3
-from collections.abc import Generator
-from contextlib import contextmanager
 from dataclasses import dataclass
 
+from adapters.db import write
 from core.auth import (
     CODE_TTL,
     DAY,
@@ -37,18 +36,6 @@ class SignupClosed(Exception):
     pass
 
 
-@contextmanager
-def _write(con: sqlite3.Connection) -> Generator[None]:
-    # IMMEDIATE: a check and the write that depends on it cannot be interleaved.
-    con.execute("BEGIN IMMEDIATE")
-    try:
-        yield
-        con.execute("COMMIT")
-    finally:
-        if con.in_transaction:
-            con.execute("ROLLBACK")
-
-
 def _count(con: sqlite3.Connection, sql: str, *values: object) -> int:
     return con.execute(sql, values).fetchone()[0]
 
@@ -69,7 +56,7 @@ def record_request(
     signup_open: bool,
 ) -> bool:
     """Apply the limits and store the request. True if the code must be mailed."""
-    with _write(con):
+    with write(con):
         from_ip = _count(
             con,
             "SELECT count(*) FROM login_codes WHERE ip_hash = ? AND created_at > ?",
@@ -163,7 +150,7 @@ def log_in(
 ) -> None:
     """Use the code, create the account if needed, and start a session."""
     _use_code(con, now, email_hash, challenge_hash, code_hash)
-    with _write(con):
+    with write(con):
         row = con.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None:
             user_id: int = row[0]
