@@ -2,11 +2,16 @@
 
 import asyncio
 import fcntl
+import time
 from functools import partial
 
-from adapters.collect import collect
+from adapters.collect import collect_pending
 from adapters.config import Settings, load_settings
-from adapters.http import fetch_bytes
+from adapters.http import fetch_page
+
+
+def _now() -> int:
+    return int(time.time())
 
 
 def run(settings: Settings) -> str:
@@ -18,8 +23,8 @@ def run(settings: Settings) -> str:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return "job status=skipped reason=already_running"
-        fetch = partial(fetch_bytes, service_domain=settings.service_domain)
-        return asyncio.run(collect(settings.feed_url, fetch))
+        fetch = partial(fetch_page, service_domain=settings.service_domain)
+        return asyncio.run(collect_pending(settings.database_path, fetch, _now))
 
 
 if __name__ == "__main__":

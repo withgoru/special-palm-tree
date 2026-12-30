@@ -36,9 +36,7 @@ jobs:
       - name: Deploy tests on Debian 12's Python version
         run: uv run --isolated --no-project --python 3.11 --with pytest==$(uv run python -c 'import pytest;print(pytest.__version__)') pytest -c ../deploy/pytest.ini ../deploy/tests
       - name: Migrate, run the API and call /api/ping, run the job once
-        # FEED_URL is a blocked address, so no external site is needed.
-        env:
-          FEED_URL: http://localhost/
+        # A new database has no pending feed, so no external site is needed.
         run: |
           uv run python src/migrate.py
           uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
@@ -47,7 +45,7 @@ jobs:
             exit 1
           fi
           uv run python src/job.py | tee job.log
-          grep -qx "feed status=blocked_url" job.log
+          grep -qx "job status=ok feeds=0 failed=0" job.log
 
   frontend:
     runs-on: ubuntu-latest

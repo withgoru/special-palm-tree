@@ -31,7 +31,6 @@ class World:
         self.turnstile_down = False
         self.settings = Settings(
             database_path=path,
-            feed_url="",
             service_domain="app.example",
             mail_from="login@app.example",
             auth_secret="a" * 32,

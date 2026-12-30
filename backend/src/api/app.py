@@ -2,15 +2,18 @@
 
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from adapters.config import Settings, load_settings
+from adapters.http import fetch_page
 from adapters.services import Post, post
-from api import auth, me
+from api import auth, feeds, me
 from api.deps import ApiError, Context
+from core.fetch import Fetch
 from core.origin import is_own_origin
 
 router = APIRouter(prefix="/api")
@@ -30,10 +33,14 @@ def _clock() -> int:
 
 
 def create_app(
-    settings: Settings, send: Post = post, now: Callable[[], int] = _clock
+    settings: Settings,
+    send: Post = post,
+    now: Callable[[], int] = _clock,
+    fetch: Fetch | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.context = Context(settings, send, now)
+    fetch = fetch or partial(fetch_page, service_domain=settings.service_domain)
+    app.state.context = Context(settings, send, now, fetch)
 
     @app.middleware("http")
     async def check_origin(
@@ -57,6 +64,7 @@ def create_app(
     app.include_router(router)
     app.include_router(auth.router)
     app.include_router(me.router)
+    app.include_router(feeds.router)
     return app
 
 

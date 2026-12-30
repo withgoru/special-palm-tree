@@ -13,6 +13,7 @@ from adapters.config import Settings
 from adapters.db import connect
 from adapters.services import Post
 from core.auth import token_hash
+from core.fetch import Fetch
 
 SESSION_COOKIE = "__Host-session"
 CHALLENGE_COOKIE = "__Host-challenge"
@@ -30,6 +31,7 @@ class Context:
     settings: Settings
     post: Post
     now: Callable[[], int]
+    fetch: Fetch
 
 
 def context(request: Request) -> Context:

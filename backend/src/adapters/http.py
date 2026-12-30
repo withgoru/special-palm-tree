@@ -16,7 +16,7 @@ from urllib.parse import quote, urljoin, urlsplit
 import httpcore
 
 from core.feed import FeedError
-from core.fetch import Response, Url, fetch_capped, is_public_address
+from core.fetch import Page, Response, Url, fetch_capped, is_public_address
 
 TIMEOUT_SECONDS = 10.0
 # Per address, so that one unreachable address does not use up the whole time.
@@ -29,6 +29,9 @@ _HEADERS = [
 ]
 _HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-._")
 _URL_SAFE = "/%:@!$&'()*+,;=[]-._~"
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+# Loading the trust store blocks the event loop, so it is done once.
+_SSL_CONTEXT = ssl.create_default_context()
 
 Resolve = Callable[[str, int], Awaitable[list[str]]]
 
@@ -61,7 +64,9 @@ def parse_url(url: str, base: str | None, service_domain: str = "") -> Url:
         own = _ascii_host(service_domain.strip())
         if host == own or host.endswith(f".{own}"):
             raise ValueError("own domain")
-    port = "" if parts.port is None else str(parts.port)
+    # The default port is dropped, so that one feed has one URL.
+    default = _DEFAULT_PORTS.get(parts.scheme)
+    port = "" if parts.port in (None, default) else str(parts.port)
     href = f"{parts.scheme}://{host}{f':{port}' if port else ''}"
     href += quote(parts.path or "/", safe=_URL_SAFE)
     if parts.query:
@@ -111,14 +116,14 @@ class _PinnedBackend(httpcore.AsyncNetworkBackend):
         await asyncio.sleep(seconds)
 
 
-async def fetch_bytes(
+async def fetch_page(
     url: str,
     *,
     service_domain: str = "",
     resolve: Resolve = resolve_host,
     dial: httpcore.AsyncNetworkBackend | None = None,
     ssl_context: ssl.SSLContext | None = None,
-) -> bytes:
+) -> Page:
     """GET a public http(s) URL. Raise FeedError with a classification code.
 
     resolve, dial and ssl_context exist for tests; application code leaves them.
@@ -136,7 +141,7 @@ async def fetch_bytes(
         async with asyncio.timeout(TIMEOUT_SECONDS):
             # No keep-alive: every hop resolves and checks again.
             async with httpcore.AsyncConnectionPool(
-                ssl_context=ssl_context or ssl.create_default_context(),
+                ssl_context=ssl_context or _SSL_CONTEXT,
                 max_keepalive_connections=0,
                 network_backend=backend,
             ) as pool:
@@ -173,3 +178,33 @@ async def fetch_bytes(
                 return await fetch_capped(url, parse, request)
     except TimeoutError as error:
         raise FeedError("timeout") from error
+
+
+async def fetch_bytes(
+    url: str,
+    *,
+    service_domain: str = "",
+    resolve: Resolve = resolve_host,
+    dial: httpcore.AsyncNetworkBackend | None = None,
+    ssl_context: ssl.SSLContext | None = None,
+) -> bytes:
+    """The body of fetch_page."""
+    page = await fetch_page(
+        url,
+        service_domain=service_domain,
+        resolve=resolve,
+        dial=dial,
+        ssl_context=ssl_context,
+    )
+    return page.body
+
+
+def error_code(error: Exception) -> str:
+    """A code for a failed fetch or parse. It never quotes the URL or content."""
+    if isinstance(error, FeedError):
+        return error.code
+    if isinstance(error, httpcore.TimeoutException):
+        return "timeout"
+    if isinstance(error, (httpcore.NetworkError, httpcore.ProtocolError, OSError)):
+        return "network"
+    return "failed"

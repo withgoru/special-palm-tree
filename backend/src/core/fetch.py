@@ -40,9 +40,15 @@ class Response:
     chunks: AsyncIterator[bytes]
 
 
+@dataclass(frozen=True)
+class Page:
+    url: str  # after redirects, for resolving relative links
+    body: bytes
+
+
 Parse = Callable[[str, str | None], Url]
 Request = Callable[[str], AbstractAsyncContextManager[Response]]
-Fetch = Callable[[str], Awaitable[bytes]]
+Fetch = Callable[[str], Awaitable[Page]]
 
 
 def is_allowed(url: Url) -> bool:
@@ -83,7 +89,7 @@ async def _read_capped(chunks: AsyncIterator[bytes], limit: int) -> bytes:
     return bytes(body)
 
 
-async def fetch_capped(url: str, parse: Parse, request: Request) -> bytes:
+async def fetch_capped(url: str, parse: Parse, request: Request) -> Page:
     """GET url, checking every redirect target before following it."""
     base: str | None = None
     for _ in range(MAX_REDIRECTS + 1):
@@ -99,5 +105,6 @@ async def fetch_capped(url: str, parse: Parse, request: Request) -> bytes:
                 continue
             if response.status != 200:
                 raise FeedError(f"http_{response.status}")
-            return await _read_capped(response.chunks, MAX_BYTES)
+            body = await _read_capped(response.chunks, MAX_BYTES)
+            return Page(target.href, body)
     raise FeedError("too_many_redirects")

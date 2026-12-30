@@ -13,7 +13,6 @@ MIN_AUTH_SECRET = 32
 @dataclass(frozen=True)
 class Settings:
     database_path: Path
-    feed_url: str
     # The service's own domain, which is never fetched. Empty only for local runs.
     service_domain: str
     signup_mode: str = "invite"
@@ -30,7 +29,6 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     auth_secret = env.get("AUTH_SECRET", "")
     return Settings(
         database_path=Path(env.get("DATABASE_PATH") or _BACKEND / "data" / "app.db"),
-        feed_url=env.get("FEED_URL") or "https://github.blog/feed/",
         service_domain=service_domain,
         signup_mode=env.get("SIGNUP_MODE", ""),
         mail_from=env.get("MAIL_FROM", ""),

@@ -5,7 +5,6 @@ from urllib.parse import urljoin, urlsplit
 
 import pytest
 
-from adapters.collect import collect
 from core.feed import FeedError
 from core.fetch import MAX_BYTES, Response, Url, fetch_capped, is_allowed
 
@@ -34,7 +33,7 @@ def run(pages: dict[str, tuple[int, str | None, list[bytes]]]) -> bytes:
         status, location, parts = pages[href]
         yield Response(status, location, chunks(parts))
 
-    return asyncio.run(fetch_capped(START, parse, request))
+    return asyncio.run(fetch_capped(START, parse, request)).body
 
 
 def code_of(pages: dict[str, tuple[int, str | None, list[bytes]]]) -> str:
@@ -93,17 +92,3 @@ def test_size_cap() -> None:
 
 def test_http_error() -> None:
     assert code_of({START: (503, None, [])}) == "http_503"
-
-
-def test_collect_reports_counts_only() -> None:
-    async def fetch(url: str) -> bytes:
-        return b"<rss><channel><item><title>secret</title></item></channel></rss>"
-
-    assert asyncio.run(collect(START, fetch)) == "feed status=ok bytes=64 items=1"
-
-
-def test_collect_hides_error_messages() -> None:
-    async def fetch(url: str) -> bytes:
-        raise OSError(url)
-
-    assert asyncio.run(collect(START, fetch)) == "feed status=failed error=OSError"
