@@ -160,3 +160,33 @@ describe('respond', () => {
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 });
+
+describe('the policy of the shell', () => {
+	const shell = '<script>start()</script>';
+	const answer = (policy: string) => async (input: RequestInfo | URL) => {
+		const path = new URL(String(input)).pathname;
+		if (path === '/200.html') {
+			return new Response(shell, {
+				headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': policy }
+			});
+		}
+		const type = path.endsWith('.css') ? 'text/css' : 'text/javascript';
+		return new Response('', { headers: { 'Content-Type': type } });
+	};
+
+	it('refuses a shell whose script the policy would block', async () => {
+		env.fetch = answer("script-src 'self' 'sha256-of-the-release-before'") as typeof fetch;
+
+		await expect(install(env)).rejects.toThrow('another build');
+		expect([...store.stores.keys()]).toEqual([]);
+	});
+
+	it('keeps a shell whose script the policy allows', async () => {
+		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('start()'));
+		const hash = Buffer.from(digest).toString('base64');
+		env.fetch = answer(`script-src 'self' 'sha256-${hash}'`) as typeof fetch;
+
+		await install(env);
+		expect([...store.stores.keys()]).toEqual(['spt-shell-1']);
+	});
+});

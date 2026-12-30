@@ -41,6 +41,20 @@ async function download(env: Env, path: string, type: RegExp) {
 	return { path, response };
 }
 
+/**
+ * A deploy switches the files before the server reloads its headers. A shell kept in between
+ * carries the CSP of the release before, which blocks its own inline script: a blank page offline.
+ */
+async function checkPolicy(shell: string, policy: string | null) {
+	if (policy === null) return;
+	// The same pattern as scripts/write-headers.js.
+	for (const [, script] of shell.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
+		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
+		const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+		if (!policy.includes(`'sha256-${hash}'`)) throw new Error('The policy is of another build');
+	}
+}
+
 /** All or nothing: a failure leaves the worker that was there before in charge. */
 export async function install(env: Env) {
 	const downloads = await Promise.all([
@@ -54,6 +68,7 @@ export async function install(env: Env) {
 	for (const [path] of shell.matchAll(/\/_app\/immutable\/[^"']+\.(js|css)/g)) {
 		if (!env.files.includes(path)) throw new Error(`The shell is of another build: ${path}`);
 	}
+	await checkPolicy(shell, downloads[0].response.headers.get('Content-Security-Policy'));
 	const name = SHELL_CACHES + env.version;
 	try {
 		const cache = await env.caches.open(name);
