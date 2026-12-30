@@ -292,6 +292,8 @@ sudo git -C /root/spt-src log -p ORIG_HEAD..HEAD -- deploy
 sudo bash /root/spt-src/deploy/install.sh
 ```
 
+응답 헤더 `X-Robots-Tag: noindex`(검색에 노출하지 않음, 공개 때 소개 페이지만 푼다)는 `curl -sI https://DOMAIN/`로 확인한다.
+
 백업 코드(`backup.py`)가 바뀌었으면 다음 예약 시각을 기다리지 말고 `sudo systemctl start spt-backup`을 실행하고 `journalctl -u spt-backup -e`에서 `backup status=ok`를 확인한다.
 
 Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 업데이트되지 않는다. 보안 릴리스가 나오면 값을 바꾸는 PR을 올리고 위처럼 다시 설치한다. Python 패치 버전도 자동으로 오르지 않는다. Debian과 Caddy 패키지는 `unattended-upgrades`가 올리고 필요하면 04:00(KST)에 재부팅한다.
