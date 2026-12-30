@@ -31,3 +31,8 @@ their keys differ. `src/lib/paraglide/` is generated.
 ## Fonts
 
 Bundled from npm and served from this origin. Licenses are in `static/licenses/`.
+
+## Third-party code
+
+The reader extracts text in the browser with
+[@mozilla/readability](https://github.com/mozilla/readability) (Apache-2.0, `static/licenses/`).

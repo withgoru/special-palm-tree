@@ -15,7 +15,7 @@ from adapters.db import connect
 from adapters.feed_store import last_backed_up, last_collected
 from adapters.http import fetch_page
 from adapters.services import Post, post
-from api import auth, feeds, items, me
+from api import auth, feeds, items, me, reader
 from api.deps import ApiError, Context, Ctx
 from core.fetch import Fetch
 from core.origin import is_own_origin
@@ -109,6 +109,7 @@ def create_app(
     app.include_router(me.router)
     app.include_router(feeds.router)
     app.include_router(items.router)
+    app.include_router(reader.router)
     return app
 
 

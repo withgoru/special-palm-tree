@@ -44,6 +44,7 @@ class Response:
     etag: str | None = None
     last_modified: str | None = None
     retry_after: str | None = None
+    content_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class Page:
     etag: str | None = None
     last_modified: str | None = None
     not_modified: bool = False  # 304: the body is empty
+    content_type: str | None = None  # the header as received
 
 
 class ConditionalFetch(Protocol):
@@ -143,5 +145,6 @@ async def fetch_capped(
                 _validator(response.etag),
                 _validator(response.last_modified),
                 not_modified,
+                response.content_type,
             )
     raise FeedError("too_many_redirects")

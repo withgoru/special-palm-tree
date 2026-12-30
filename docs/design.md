@@ -12,7 +12,7 @@
 - 피드 글과 저장 URL의 통합 목록, 읽음 처리
 - Discord webhook 전송
 
-**2차 이후:** `/save` 명령, Discord 버튼, 전송 규칙(채널 분기, 하루 요약), 본문 추출, 태그
+**2차 이후:** `/save` 명령, Discord 버튼, 전송 규칙(채널 분기, 하루 요약), 태그. 본문 추출은 Reader(issue #61)로 만드는 중이다(4절).
 
 **하지 않음:** 팀·공유 기능, 관리자 화면, 비밀번호·소셜 로그인, AI 요약, 모바일 앱, 전문 검색
 
@@ -70,7 +70,7 @@ docs/
 |---|---|
 | `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
-| `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
+| `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송, Reader 가져오기), `created_at` |
 | `app_state` | `key`, `value` (마지막 수집 cron 성공, 백업 업로드, 보관 정리 시각) |
 | `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 60일이 지나면 지운다) |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
@@ -184,6 +184,22 @@ docs/
 ### 피드별 Discord 알림
 전송 대기는 `notify = 1`인 구독에만 만든다. 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
 
+### Reader: 페이지 중계와 본문 추출
+설계와 Owner 결정은 issue #61. 본문은 **브라우저에서 추출해 기기에만** 두고(저장은 다음 단계), 서버는 추출도 저장도 하지 않는다. 브라우저가 CORS 때문에 다른 사이트를 직접 읽을 수 없어 서버는 페이지를 중계만 한다.
+
+**중계(`POST /api/items/{id}/page`):**
+- 내 저장 항목이나 내가 구독한 피드의 글만 된다. 임의 URL은 받지 않는다. 그 밖과 URL이 비워진 글은 `404`다. 다만 자기 링크를 저장하면 웹 중계로 쓸 수 있어 아래 한도를 둔다.
+- 가져오기는 수집과 같다(SSRF 차단, 리다이렉트 재검사, 1MB, 10초, 압축 거부). `Content-Type`이 `text/html`이나 `application/xhtml+xml`이 아니면 `422 not_html`이고, 헤더가 없으면 내용이 HTML로 시작하는지 본다.
+- 응답은 받은 바이트 그대로이며 `text/plain`(Caddy가 압축), `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`를 붙인다. charset은 원본 값이 `[A-Za-z0-9_-]{1,40}`일 때만 옮긴다. 남의 HTML이 이 출처의 문서로 열리지 않게 하는 방어는 POST 전용, Origin 검사, 이 두 헤더다(Caddy가 CSP를 덮어써 CSP `sandbox`는 쓸 수 없다).
+- 한도는 가져오기 전에 검사한다. 사용자당 동시 1건, 전체 동시 4건(`429 reader_busy`), 사용자당 시간당 60회·하루 100회, 전체 하루 300회(`429 rate_limited`, `rate_events` kind `reader_fetch`, 지난 1시간·24시간 기준). 실패한 가져오기도 센다. 무료 송신이 월 1GB이기 때문이다(6절).
+- 오류: `400 blocked_url`, `404 not_found`, `422`(`not_html`과 가져오기 실패 코드), `429`. URL과 본문은 로그에 남기지 않는다.
+
+**추출(`frontend/src/lib/reader/`, 쓸 때만 불러온다):**
+- charset은 헤더, `<meta>`, UTF-8 순이다. `cp949`, `ms949`, `uhc`, `x-windows-949`, `euc_kr`는 `euc-kr`로 읽고, 모르는 이름은 UTF-8이다.
+- `DOMParser`로 화면과 분리된 문서를 만든다(스크립트를 실행하지 않고 이미지 등을 받지 않는다). 그 뒤 `@mozilla/readability`(Apache-2.0)를 돌리고, 결과를 다시 훑어 `{kind: p|h|li|quote|pre, text}`만 만든다(표는 `p`). 원본 노드는 화면 문서에 붙이지 않고 HTML은 저장하지 않는다. 결과는 20만 자, 2,000블록에서 자른다.
+- 화면이 멈추지 않도록 큰 문서는 거절한다(`too_many_elements`). 요소 2만 개 초과, 그리고 파서나 Readability가 오래 걸리는 모양(파싱 전에 원문에서 본 태그 3만 개 초과, 닫히지 않은 중첩 500 초과, 속성 1,000개 초과인 태그, 닫지 않은 서식 태그의 반복 복제, 파싱 뒤 요소 깊이 합 50만 초과)이다.
+- 시험 화면 `/reader-test`는 로그인해야 열리고 메뉴에 없다. 실제 페이지를 확인하는 임시 화면이며(issue #71) Reader 화면을 만들 때 지운다(issue #74).
+
 ## 5. API
 
 | 메서드와 경로 | 설명 |
@@ -195,6 +211,7 @@ docs/
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
 | `PATCH /api/feeds/{id}` | 내 구독의 `notify` 바꾸기 (`{"notify": true\|false}`, 구독 객체를 돌려줌, 남의 것은 `404`) |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
+| `POST /api/items/{id}/page` | 내 저장 항목·구독 글의 페이지를 저장 없이 중계 (4절 "Reader") |
 | `GET /api/items?filter=unread\|all\|saved&feed_id=&cursor=` | 통합 목록. `feed_id`는 내가 구독한 피드만(아니면 404) |
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
@@ -242,6 +259,7 @@ docs/
 | 요청 타임아웃 | 10초 |
 | 응답 크기 | 최대 1MB |
 | 리다이렉트 | 최대 3회 |
+| Reader 가져오기 | 사용자당 시간당 60회·하루 100회·동시 1건, 전체 하루 300회·동시 4건 |
 
 ### 보관
 - 저장한 날(`created_at`)을 기준으로, 구독자가 모두 읽은 피드 글은 90일, 그렇지 않은 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.

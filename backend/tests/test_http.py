@@ -83,6 +83,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, body = 304, b""
         elif self.path == "/limited":
             status, headers, body = 429, {"Retry-After": "60"}, b""
+        elif self.path == "/typed":
+            headers = {"Content-Type": "text/html; charset=euc-kr"}
         elif self.path == "/gzip":
             headers, body = {"Content-Encoding": "gzip"}, gzip.compress(b"x" * 10)
         elif self.path == "/big":
@@ -383,3 +385,13 @@ def test_reports_retry_after(port: int) -> None:
         asyncio.run(fetch("http://feed.test/limited"))
 
     assert (error.value.code, error.value.retry_after) == ("http_429", "60")
+
+
+def test_reports_the_content_type_after_redirects(port: int) -> None:
+    fetch = partial(http.fetch_page, resolve=answers([PUBLIC]), dial=Dialer(port))
+
+    typed = asyncio.run(fetch("http://feed.test/typed"))
+    plain = asyncio.run(fetch("http://feed.test/redirect"))
+
+    assert typed.content_type == "text/html; charset=euc-kr"
+    assert plain.content_type is None

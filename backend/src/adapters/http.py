@@ -198,6 +198,7 @@ async def fetch_page(
                             etag=text(b"etag"),
                             last_modified=text(b"last-modified"),
                             retry_after=text(b"retry-after"),
+                            content_type=text(b"content-type"),
                         )
 
                 return await fetch_capped(url, parse, request, bool(conditions))
