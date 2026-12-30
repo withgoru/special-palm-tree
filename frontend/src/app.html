@@ -6,6 +6,11 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="color-scheme" content="light dark" />
 		<meta name="text-scale" content="scale" />
+		<!-- --background of src/app.css. -->
+		<meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 		<!-- Signed-in visitors skip the landing page before it is painted. The flag is set by
 		     rememberSession (src/lib/auth.ts); the session itself is checked on /posts. -->
 		<script>

@@ -135,6 +135,8 @@ Iconoir를 `@iconify-json/iconoir`로 가져와 빌드에 포함한다(`unplugin
 
 아이콘만 있는 버튼에는 `aria-label`을 붙인다. 장식 아이콘은 `aria-hidden="true"`.
 
+앱 아이콘은 직접 그린 것이다(강조색 바탕에 야자수와 목록 줄). 원본은 `frontend/pwa/icon.svg`, PNG는 `frontend/static/icons/`.
+
 ## 7. 상태와 문구
 
 | 상태 | 표시 |
