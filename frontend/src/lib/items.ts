@@ -1,21 +1,27 @@
 /** The /api/items calls (backend/src/api/items.py) and how the list shows them. */
 
 import { call } from '#lib/feeds.js';
+import { m } from '#lib/paraglide/messages.js';
 
 type Fetch = typeof fetch;
 
-export type Filter = 'unread' | 'all';
+export type Filter = 'unread' | 'all' | 'saved';
 export type Day = 'today' | 'yesterday' | 'earlier';
 
 export interface Item {
 	id: number;
-	feed_id: number;
+	/** Null: a saved item. */
+	feed_id: number | null;
 	source: string;
 	url: string;
 	title: string;
 	summary: string;
 	time: number;
 	read: boolean;
+	/** The saved item of this address. */
+	saved_id: number | null;
+	/** That item is not a copy of a post: removing it needs a confirmation. */
+	direct: boolean;
 }
 
 export interface ItemPage {
@@ -25,6 +31,7 @@ export interface ItemPage {
 	time: number;
 	/** Null after the first page. */
 	unread: number | null;
+	has_saved: boolean;
 }
 
 const isPage = (data: unknown) => Array.isArray((data as ItemPage | null)?.items);
@@ -54,6 +61,40 @@ export function markAllRead(
 ) {
 	const body = { filter, feed_id: feedId, before };
 	return call<unknown>(fetcher, '/api/items/read-all', () => true, json('POST', body));
+}
+
+export function saveUrl(fetcher: Fetch, url: string) {
+	const isItem = (data: unknown) => typeof (data as Item | null)?.id === 'number';
+	return call<Item>(fetcher, '/api/items', isItem, json('POST', { url }));
+}
+
+export function savePost(fetcher: Fetch, id: number) {
+	const isSaved = (data: unknown) => typeof (data as Item | null)?.saved_id === 'number';
+	const path = `/api/items/${id}/save`;
+	return call<{ saved_id: number; direct: boolean }>(fetcher, path, isSaved, { method: 'POST' });
+}
+
+export function unsavePost(fetcher: Fetch, id: number) {
+	return call<unknown>(fetcher, `/api/items/${id}/save`, () => true, { method: 'DELETE' });
+}
+
+export function deleteSaved(fetcher: Fetch, id: number) {
+	return call<unknown>(fetcher, `/api/items/${id}`, () => true, { method: 'DELETE' });
+}
+
+const problems: Record<string, () => string> = {
+	// The API answers invalid_request for an address that is empty or too long.
+	invalid_request: m.save_error_address,
+	blocked_url: m.save_error_address,
+	already_saved: m.save_error_already,
+	save_limit: m.save_error_limit,
+	rate_limited: m.save_error_rate,
+	save_busy: m.save_error_busy
+};
+
+/** The text for an error code of saving. Codes themselves are never shown. */
+export function saveProblem(code: string) {
+	return Object.hasOwn(problems, code) ? problems[code]() : m.error_failed();
 }
 
 /** The address if it may be a link: feed data is not trusted. */

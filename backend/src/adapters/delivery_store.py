@@ -80,6 +80,15 @@ def queue_recent(con: sqlite3.Connection, user_id: int, feed_id: int, now: int) 
     )
 
 
+def queue_saved(con: sqlite3.Connection, user_id: int, item_id: int, now: int) -> None:
+    """Queue a direct save for its owner. Call in the transaction that stored it."""
+    con.execute(
+        "INSERT INTO deliveries (user_id, item_id, next_attempt_at) "
+        "SELECT id, ?, ? FROM users WHERE id = ? AND webhook_status = 'ok'",
+        (item_id, now, user_id),
+    )
+
+
 def give_up(con: sqlite3.Connection, now: int) -> None:
     """Deliveries whose last attempt ended without a recorded result."""
     con.execute(

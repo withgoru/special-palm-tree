@@ -6,26 +6,34 @@
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { type Feed, listFeeds, problemText } from '#lib/feeds.js';
 	import {
 		byDay,
+		deleteSaved,
 		type Filter,
 		type Item,
 		type ItemPage,
 		listItems,
 		markAllRead,
-		setRead
+		savePost,
+		saveProblem,
+		saveUrl,
+		setRead,
+		unsavePost
 	} from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
+	import Plus from '~icons/iconoir/plus';
 
 	/** How often an empty list is read again while a feed is still being processed. */
 	const POLL_MS = 10_000;
 
 	const filters = [
 		{ value: 'unread', label: m.filter_unread },
-		{ value: 'all', label: m.filter_all }
+		{ value: 'all', label: m.filter_all },
+		{ value: 'saved', label: m.filter_saved }
 	] as const;
 	const days = { today: m.group_today, yesterday: m.group_yesterday, earlier: m.group_earlier };
 
@@ -49,8 +57,21 @@
 	let generation = 0;
 	const changing: number[] = [];
 	let focusNext = false;
+	// undefined: the user has not chosen, so the field is open at the first start.
+	let chosen = $state<boolean>();
+	let address = $state('');
+	let saving = $state(false);
+	let saveError = $state<string>();
+	let addButton = $state<HTMLButtonElement | null>(null);
+	let addInput = $state<HTMLInputElement | null>(null);
+	const bookmarking: number[] = [];
+	let deleting = $state<Item>();
+	let confirmingDelete = $state(false);
+	let afterDialog: HTMLElement | null = null;
 
-	const firstStart = $derived(feeds?.length === 0);
+	// No feed and nothing saved.
+	const firstStart = $derived(feeds?.length === 0 && list?.has_saved === false);
+	const open = $derived(chosen ?? firstStart);
 	const selected = $derived(feeds?.find((feed) => feed.id === feedId));
 	const groups = $derived(list ? byDay(list.items, now) : []);
 	const waiting = $derived(
@@ -58,13 +79,15 @@
 			(feed) => feed.status === 'pending'
 		)
 	);
-	const polling = $derived(waiting && list?.items.length === 0);
+	const polling = $derived(waiting && filter !== 'saved' && list?.items.length === 0);
 	const title = $derived(
 		!list || firstStart
 			? m.nav_items()
 			: filter === 'unread'
 				? m.items_unread_title({ count: list.unread ?? 0 })
-				: m.filter_all()
+				: filter === 'all'
+					? m.filter_all()
+					: m.filter_saved()
 	);
 
 	/** An expired session goes to the login screen, as on any change of page. */
@@ -208,6 +231,132 @@
 		void load();
 	}
 
+	async function toggleField() {
+		// Closing would hide how a pending save ends.
+		if (saving && open) return;
+		chosen = !open;
+		saveError = undefined;
+		await tick();
+		if (chosen) addInput?.focus();
+		else addButton?.focus();
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && !event.isComposing) void toggleField();
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving) return;
+		notice = '';
+		const url = address.trim();
+		if (!url) {
+			saveError = 'blocked_url';
+			addInput?.focus();
+			return;
+		}
+		saving = true;
+		chosen = true;
+		saveError = undefined;
+		const result = await saveUrl(fetch, url);
+		saving = false;
+		if (!result.ok) {
+			if (signedOut(result.error)) return;
+			saveError = result.error;
+			// The answer of an earlier try may have been lost.
+			if (result.error === 'already_saved') void load(true);
+			await tick();
+			addInput?.focus();
+			return;
+		}
+		address = '';
+		chosen = false;
+		notice = m.url_saved();
+		// A saved URL belongs to no feed, so it shows under all of them.
+		feedId = undefined;
+		await load(true);
+		await tick();
+		addButton?.focus();
+	}
+
+	/** A saved item is gone: take its row away and unmark the posts of its address. */
+	async function forget(savedId: number) {
+		if (!list) return;
+		const index = list.items.findIndex((item) => item.feed_id === null && item.id === savedId);
+		const gone = list.items[index];
+		if (gone) {
+			list.items.splice(index, 1);
+			if (!gone.read && list.unread != null) list.unread = Math.max(0, list.unread - 1);
+		}
+		for (const item of list.items) {
+			if (item.saved_id !== savedId) continue;
+			item.saved_id = null;
+			item.direct = false;
+		}
+		// What is left to show, or whether this is a first start, is the server's to say.
+		if (!list.items.length || !feeds?.length) await load(true);
+		if (!gone) return;
+		await tick();
+		const active = document.activeElement;
+		if (active && active !== document.body) return;
+		const next = list?.items[Math.min(index, list.items.length - 1)];
+		(next ? document.getElementById(`item-${next.id}`) : heading)?.focus();
+	}
+
+	async function bookmark(item: Item) {
+		if (!list || bookmarking.includes(item.id)) return;
+		bookmarking.push(item.id);
+		delete rowErrors[item.id];
+		notice = '';
+		const savedId = item.saved_id;
+		if (savedId === null) {
+			const result = await savePost(fetch, item.id);
+			if (result.ok) {
+				item.saved_id = result.data.saved_id;
+				item.direct = result.data.direct;
+				if (list) list.has_saved = true;
+			} else failure(item, result.error);
+		} else {
+			// A row of the saved item itself, or a post that was saved from the feed.
+			const result = await (item.feed_id === null ? deleteSaved : unsavePost)(fetch, item.id);
+			if (result.ok || (item.feed_id === null && result.error === 'not_found')) {
+				await forget(savedId);
+			} else failure(item, result.error);
+		}
+		bookmarking.splice(bookmarking.indexOf(item.id), 1);
+	}
+
+	function failure(item: Item, error: string) {
+		if (signedOut(error)) return;
+		// The list is behind: what it shows as saved or present has changed.
+		if (error === 'not_found' || error === 'saved_directly') void load(true);
+		else rowErrors[item.id] = error;
+	}
+
+	function askDelete(item: Item, opener: HTMLElement) {
+		deleting = item;
+		afterDialog = opener;
+		confirmingDelete = true;
+	}
+
+	async function remove(item: Item) {
+		confirmingDelete = false;
+		const savedId = item.saved_id;
+		if (savedId === null || bookmarking.includes(item.id)) return;
+		bookmarking.push(item.id);
+		delete rowErrors[item.id];
+		notice = '';
+		const result = await deleteSaved(fetch, savedId);
+		bookmarking.splice(bookmarking.indexOf(item.id), 1);
+		// not_found: it is already gone.
+		if (!result.ok && result.error !== 'not_found') {
+			failure(item, result.error);
+			return;
+		}
+		notice = m.item_deleted();
+		await forget(savedId);
+	}
+
 	/** The button that had the focus may be gone once nothing is unread. */
 	async function keepFocus() {
 		await tick();
@@ -240,20 +389,79 @@
 
 <div class="flex items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
-	{#if list && !firstStart && (list.unread ?? 0) > 0}
-		<Button
-			bind:ref={markButton}
-			variant="ghost"
-			size="icon-lg"
-			class="-mr-3 min-h-11 min-w-11"
-			aria-label={m.mark_all_read()}
-			title={m.mark_all_read()}
-			onclick={() => (confirming = true)}
-		>
-			<DoubleCheck class="size-5" aria-hidden="true" />
-		</Button>
+	{#if list}
+		<div class="-mr-3 flex">
+			<Button
+				bind:ref={addButton}
+				variant="ghost"
+				size="icon-lg"
+				class="min-h-11 min-w-11"
+				aria-label={m.url_save()}
+				title={m.url_save()}
+				aria-expanded={open}
+				aria-controls={open ? 'save-url' : undefined}
+				onclick={toggleField}
+			>
+				<Plus class="size-5" aria-hidden="true" />
+			</Button>
+			{#if !firstStart && (list.unread ?? 0) > 0}
+				<Button
+					bind:ref={markButton}
+					variant="ghost"
+					size="icon-lg"
+					class="min-h-11 min-w-11"
+					aria-label={m.mark_all_read()}
+					title={m.mark_all_read()}
+					onclick={() => (confirming = true)}
+				>
+					<DoubleCheck class="size-5" aria-hidden="true" />
+				</Button>
+			{/if}
+		</div>
 	{/if}
 </div>
+
+{#if list && open}
+	<form id="save-url" class="mt-3 flex flex-col gap-1" novalidate onsubmit={save}>
+		<label for="save-address">{m.url_label()}</label>
+		<div class="flex flex-wrap gap-2">
+			<div class="min-w-[min(100%,14rem)] flex-1">
+				<Input
+					bind:ref={addInput}
+					bind:value={address}
+					id="save-address"
+					type="url"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					enterkeyhint="send"
+					required
+					readonly={saving}
+					aria-invalid={saveError !== undefined}
+					aria-describedby={saveError === undefined ? undefined : 'save-address-error'}
+					oninput={() => (saveError = undefined)}
+					{onkeydown}
+				/>
+			</div>
+			<Button
+				type="submit"
+				class="min-h-11 flex-auto px-4 text-base sm:flex-none"
+				disabled={saving}
+			>
+				{saveError === '' ? m.retry() : m.url_submit()}
+			</Button>
+		</div>
+		<div aria-live="polite">
+			{#if saving}
+				<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
+			{:else if saveError !== undefined}
+				<p id="save-address-error" class="text-destructive text-sm">{saveProblem(saveError)}</p>
+			{/if}
+		</div>
+	</form>
+{/if}
+
+<p class="text-muted-foreground text-sm" role="status">{notice}</p>
 
 {#snippet content()}
 	{#if failed}
@@ -270,7 +478,12 @@
 			{/each}
 		</div>
 	{:else if list.items.length === 0}
-		{#if waiting}
+		{#if filter === 'saved'}
+			<p class="mt-4">{m.items_none_saved()}</p>
+			<Button variant="outline" class="mt-3 min-h-11" onclick={() => choose('all')}>
+				{m.items_show_all()}
+			</Button>
+		{:else if waiting}
 			<p class="mt-4" role="status">{m.feed_pending()}</p>
 			<Button href={resolve('/feeds')} variant="outline" class="mt-3 min-h-11">
 				{m.items_check_feeds()}
@@ -297,6 +510,8 @@
 						error={rowErrors[item.id]}
 						onopen={() => change(item, true)}
 						ontoggle={() => change(item, !item.read)}
+						onsave={() => bookmark(item)}
+						ondelete={(opener) => askDelete(item, opener)}
 					/>
 				{/each}
 			</ul>
@@ -348,7 +563,7 @@
 					</Tabs.Trigger>
 				{/each}
 			</Tabs.List>
-			{#if feeds}
+			{#if feeds && filter !== 'saved'}
 				<div class="wide:w-auto flex w-full max-w-full items-center gap-2">
 					<label for="feed-select" class="shrink-0">{m.feed_select_label()}</label>
 					<select
@@ -367,7 +582,6 @@
 			{/if}
 		</div>
 
-		<p class="text-muted-foreground text-sm" role="status">{notice}</p>
 		{#if markFailed !== undefined}
 			<p class="text-destructive text-sm" role="alert">{problemText(markFailed)}</p>
 			<Button variant="outline" class="mt-1 min-h-11" onclick={readAll}>{m.retry()}</Button>
@@ -383,7 +597,7 @@
 
 <ConfirmDialog
 	open={confirming}
-	title={selected
+	title={selected && filter !== 'saved'
 		? m.mark_all_feed_title({ name: selected.title || selected.url })
 		: m.mark_all_title()}
 	description={m.mark_all_body()}
@@ -392,4 +606,14 @@
 	onconfirm={readAll}
 	oncancel={() => (confirming = false)}
 	onclosed={() => (markButton?.isConnected ? markButton : heading)?.focus()}
+/>
+
+<ConfirmDialog
+	open={confirmingDelete}
+	title={m.item_delete_title()}
+	description={m.item_delete_body()}
+	action={m.item_delete_action()}
+	onconfirm={() => deleting && void remove(deleting)}
+	oncancel={() => (confirmingDelete = false)}
+	onclosed={() => (afterDialog?.isConnected ? afterDialog : heading)?.focus()}
 />

@@ -89,6 +89,8 @@ def test_lists_newest_first_without_empty_rows(world: World) -> None:
         "summary": "",
         "time": 50,
         "read": False,
+        "saved_id": None,
+        "direct": False,
     }
     assert body["items"][0]["source"] == "Named"
     assert (body["next_cursor"], body["time"], body["unread"]) == (None, world.time, 3)
@@ -132,6 +134,7 @@ def test_read_and_unread(world: World) -> None:
         "next_cursor": None,
         "time": world.time,
         "unread": 0,
+        "has_saved": False,
     }
     assert get(client, filter="all")["items"][0]["read"] is True
 
@@ -217,7 +220,6 @@ def test_needs_a_session_and_own_origin(world: World) -> None:
 @pytest.mark.parametrize(
     "query",
     [
-        "filter=saved",
         "filter=x",
         "feed_id=0",
         f"feed_id={2**64}",
@@ -240,7 +242,7 @@ def test_rejects_bad_bodies(world: World) -> None:
         client.patch("/api/items/1", json={"read": "yes"}),
         client.patch(f"/api/items/{2**64}", json={"read": True}),
         read_all(client, -1),
-        read_all(client, 1, filter="saved"),
+        read_all(client, 1, filter="x"),
         client.post("/api/items/read-all", json={"filter": "all"}),
     ):
         assert code_of(response) == (400, "invalid_request")
@@ -251,9 +253,12 @@ def test_each_feed_is_read_through_the_time_index(world: World) -> None:
     statements: list[str] = []
     with closing(connect(world.settings.database_path)) as con:
         con.set_trace_callback(statements.append)
-        page(con, 1, True, None, (5, 5))
-        plan = con.execute(f"EXPLAIN QUERY PLAN {statements[-1]}").fetchall()
+        page(con, 1, "unread", None, (5, 5))
+        posts, saved = statements
+        plan = con.execute(f"EXPLAIN QUERY PLAN {posts}").fetchall()
+        saved_plan = str(con.execute(f"EXPLAIN QUERY PLAN {saved}").fetchall())
 
     details = " / ".join(str(row[3]) for row in plan)
     assert "items_feed_time (feed_id=? AND <expr><?)" in details, details
     assert "SCAN" not in details, details
+    assert "items_saved_time (owner_id=? AND <expr><?)" in saved_plan, saved_plan

@@ -1,16 +1,41 @@
-"""/api/items: the posts of the signed-in user's feeds and their read states."""
+"""/api/items: the posts of the signed-in user's feeds, their saved URLs and states."""
 
 import re
+from collections.abc import Callable
+from contextlib import closing
 from dataclasses import asdict
+from functools import partial
 from sqlite3 import Connection
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictBool
 
-from adapters.feed_store import subscription
-from adapters.item_store import Cursor, page, read_all, set_read, unread_count
-from api.deps import ApiError, Ctx, CurrentUser, Db
+from adapters.db import connect
+from adapters.feed_store import Refused, subscription
+from adapters.http import parse_url
+from adapters.item_store import (
+    Cursor,
+    Item,
+    View,
+    has_saved,
+    page,
+    read_all,
+    set_read,
+    unread_count,
+)
+from adapters.saved_store import (
+    add_url,
+    delete_saved,
+    reserve,
+    save_post,
+    unsave_post,
+)
+from api.deps import ApiError, Context, Ctx, CurrentUser, Db
+from core.feed import FeedError
+from core.items import MAX_TITLE, MAX_URL
+from core.saved import find_title, saved_address
 
 router = APIRouter(prefix="/api/items")
 
@@ -18,8 +43,12 @@ router = APIRouter(prefix="/api/items")
 _MAX = 2**63 - 1
 Id = Annotated[int, Field(ge=1, le=_MAX)]
 ItemId = Annotated[int, Path(ge=1, le=_MAX)]
-# "saved" comes with saving (docs/design.md section 5).
-Filter = Literal["unread", "all"]
+_STATUS = {
+    "already_saved": 409,
+    "save_limit": 409,
+    "saved_directly": 409,
+    "rate_limited": 429,
+}
 
 
 class ReadState(BaseModel):
@@ -27,9 +56,24 @@ class ReadState(BaseModel):
 
 
 class ReadAll(BaseModel):
-    filter: Filter
+    filter: View
     feed_id: Id | None = None
     before: Annotated[int, Field(ge=0, le=_MAX)]
+
+
+class NewSave(BaseModel):
+    url: Annotated[str, Field(min_length=1, max_length=MAX_URL)]
+
+
+def _refused(error: Refused) -> ApiError:
+    code = str(error)
+    return ApiError(_STATUS[code], code)
+
+
+def _with_db[T](ctx: Context, work: Callable[[Connection], T]) -> T:
+    # A connection per step: none stays open while a page is fetched.
+    with closing(connect(ctx.settings.database_path)) as con:
+        return work(con)
 
 
 def _cursor(value: str) -> Cursor:
@@ -49,32 +93,98 @@ def list_items(
     user: CurrentUser,
     ctx: Ctx,
     con: Db,
-    filter_: Annotated[Filter, Query(alias="filter")] = "unread",
+    filter_: Annotated[View, Query(alias="filter")] = "unread",
     feed_id: Annotated[int | None, Query(ge=1, le=_MAX)] = None,
     cursor: Annotated[str | None, Query(max_length=40)] = None,
 ) -> dict[str, Any]:
     after = None if cursor is None else _cursor(cursor)
     # Taken before the reading: "read all" must not cover what was stored after it.
     time = ctx.now()
+    # Saved items belong to no feed.
+    if filter_ == "saved":
+        feed_id = None
     _check_feed(con, user.id, feed_id)
-    items, more = page(con, user.id, filter_ == "unread", feed_id, after)
+    items, more = page(con, user.id, filter_, feed_id, after)
     return {
         "items": [asdict(item) for item in items],
         "next_cursor": None if more is None else f"{more[0]}.{more[1]}",
         "time": time,
         # Counted for the first page only.
-        "unread": None if after else unread_count(con, user.id, feed_id),
+        "unread": None if after else unread_count(con, user.id, filter_, feed_id),
+        "has_saved": has_saved(con, user.id),
     }
+
+
+@router.post("", status_code=201)
+async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
+    """Store an address with the title of its page. It is never logged."""
+    parse = partial(parse_url, service_domain=ctx.settings.service_domain)
+    try:
+        address = saved_address(body.url, parse)
+    except FeedError as error:
+        raise ApiError(400, error.code) from None
+    # No await between the test and the addition.
+    if user.id in ctx.saving:
+        raise ApiError(429, "save_busy")
+    ctx.saving.add(user.id)
+    try:
+        await run_in_threadpool(
+            _with_db, ctx, lambda con: reserve(con, user.id, address, ctx.now())
+        )
+        try:
+            title = await find_title(address, ctx.fetch)
+        except FeedError as error:
+            raise ApiError(400, error.code) from None
+        title = title or address[:MAX_TITLE]
+        now = ctx.now()
+        item_id = await run_in_threadpool(
+            _with_db, ctx, lambda con: add_url(con, user.id, address, title, now)
+        )
+    except Refused as error:
+        raise _refused(error) from None
+    finally:
+        ctx.saving.discard(user.id)
+    item = Item(item_id, None, "", address, title, "", now, False, item_id, True)
+    return asdict(item)
+
+
+@router.post("/{item_id}/save")
+def save_item(item_id: ItemId, user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, Any]:
+    try:
+        saved = save_post(con, user.id, item_id, ctx.now())
+    except Refused as error:
+        raise _refused(error) from None
+    if saved is None:
+        raise ApiError(404, "not_found")
+    return {"saved_id": saved.id, "direct": saved.direct}
+
+
+@router.delete("/{item_id}/save")
+def unsave_item(item_id: ItemId, user: CurrentUser, con: Db) -> dict[str, str]:
+    try:
+        found = unsave_post(con, user.id, item_id)
+    except Refused as error:
+        raise _refused(error) from None
+    if not found:
+        raise ApiError(404, "not_found")
+    return {"status": "ok"}
+
+
+@router.delete("/{item_id}")
+def delete_item(item_id: ItemId, user: CurrentUser, con: Db) -> dict[str, str]:
+    if not delete_saved(con, user.id, item_id):
+        raise ApiError(404, "not_found")
+    return {"status": "ok"}
 
 
 @router.post("/read-all")
 def mark_all_read(
     body: ReadAll, user: CurrentUser, ctx: Ctx, con: Db
 ) -> dict[str, str]:
-    _check_feed(con, user.id, body.feed_id)
-    # Without saved items, "unread" and "all" cover the same posts.
+    feed_id = None if body.filter == "saved" else body.feed_id
+    _check_feed(con, user.id, feed_id)
     now = ctx.now()
-    read_all(con, user.id, body.feed_id, min(body.before, now), now)
+    read_all(con, user.id, body.filter, feed_id, min(body.before, now), now)
     return {"status": "ok"}
 
 
