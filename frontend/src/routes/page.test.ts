@@ -1,11 +1,12 @@
+import type { Component } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import Feeds from './feeds/+page.svelte';
 import Items from './+page.svelte';
 import Settings from './settings/+page.svelte';
 
-describe('placeholder pages', () => {
-	it.each([
+describe('pages', () => {
+	it.each<[string, Component, string]>([
 		['/', Items, 'Posts'],
 		['/feeds', Feeds, 'Feeds'],
 		['/settings', Settings, 'Settings']
