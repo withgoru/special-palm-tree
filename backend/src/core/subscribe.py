@@ -55,7 +55,7 @@ def looks_like_html(data: bytes) -> bool:
             return head.startswith((b"<!doctype html", b"<html", b"<head"), position)
 
 
-async def _off_loop[T](parse: Callable[[bytes], T], data: bytes) -> T:
+async def off_loop[T](parse: Callable[[bytes], T], data: bytes) -> T:
     # Up to 1 MB of parsing would stall every other request.
     return await asyncio.get_running_loop().run_in_executor(_parsers, parse, data)
 
@@ -77,11 +77,11 @@ async def find_feed(
     """
     page: Page = await fetch(url)
     try:
-        return _found(url, await _off_loop(read_feed, page.body))
+        return _found(url, await off_loop(read_feed, page.body))
     except FeedError:
         if not looks_like_html(page.body):
             raise
-    links = await _off_loop(find_feed_links, page.body)
+    links = await off_loop(find_feed_links, page.body)
     # Longer ones could not be stored, and IDNA is slow on a long host.
     links = [link for link in links if len(link) <= MAX_URL]
     if not links:
@@ -95,7 +95,7 @@ async def find_feed(
         return Found(feed_url, "")
     target = await fetch(feed_url)
     try:
-        return _found(feed_url, await _off_loop(read_feed, target.body))
+        return _found(feed_url, await off_loop(read_feed, target.body))
     except FeedError as error:
         # A page's doctype would otherwise be reported as a forbidden DTD.
         if looks_like_html(target.body):

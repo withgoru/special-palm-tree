@@ -172,12 +172,14 @@ docs/
 ### URL 저장
 - 저장할 때 페이지 제목을 가져온다. 실패하면 URL을 제목으로 쓴다.
 - 저장한 URL도 저장한 사용자의 Discord로 보낸다.
+- 주소는 수집과 같은 검사를 거쳐 정규화한다. `#` 뒤는 남긴다(글을 가리킬 수 있다). 허용하지 않는 주소는 `blocked_url`로 거부하고 저장하지 않는다(해석 결과나 리다이렉트 대상이 공인 주소가 아닌 경우 포함).
+- 제목은 요청 안에서 한 번 가져온 HTML의 `<title>`이다(시간·크기·리다이렉트 한도는 수집과 같다). 한 사용자의 가져오기는 한 번에 하나만 돌린다(`save_busy`). 시간당 한도는 가져오기 전에 기록하며 실패한 시도도 센다. 저장한 주소는 로그에 남기지 않는다.
 
 ### 피드 글 저장
 - 글의 URL, 제목, 요약을 복사해 내 저장 항목(`owner_id`)을 만들고 `source_item_id`(원본 삭제 시 `NULL`)를 둔다. 외부 요청과 Discord 전송은 없다. 500개 한도에 세고, 시간당 URL 저장 한도에는 세지 않는다. 같은 URL을 이미 저장했으면 그대로 둔다.
 - "전체"와 "안 읽음"에서는 원본이 내 구독 피드에 있고 내용이 비지 않은 동안 복사본을 숨긴다. "저장"에는 복사본이 보인다. 저장할 때 읽음 상태도 복사하고, 이후 읽음 변경("모두 읽음" 포함)은 원본과 복사본에 함께 적용한다.
 - 복사본은 보관 기간 정리와 구독 해지의 영향을 받지 않는다. 원본이 사라지면 "전체"에도 보인다.
-- 원본 항목의 "저장됨"은 같은 URL의 내 저장 항목이 있는지로 판단한다. 저장 취소는 `source_item_id`가 있는 복사본만 바로 지우고, 직접 저장한 항목이면 화면에서 삭제 확인을 받는다.
+- 원본 항목의 "저장됨"은 같은 URL(정규화 후 비교)의 내 저장 항목이 있는지로 판단한다. 저장 취소는 `source_item_id`가 있는 복사본만 바로 지우고, 직접 저장한 항목이면 화면에서 삭제 확인을 받는다.
 
 ### 피드별 Discord 알림
 전송 대기는 `notify = 1`인 구독에만 만든다. 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
@@ -198,14 +200,15 @@ docs/
 | `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 API가 처리하며, 감시는 본문 `ok`까지 확인 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
-| `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
+| `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
 
 - `GET /api/me`는 `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
 - `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
-- `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `saved` 필터와 저장 항목은 저장 기능과 함께 넣으며, 그 전에는 `400 invalid_request`다.
+- `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`, `saved_id`(같은 URL의 내 저장 항목, 없으면 `null`), `direct`(그 항목이 복사본이 아님)다. 저장 항목은 `feed_id`가 `null`이고 `source`가 비어 있다. 모든 페이지에 `has_saved`(저장 항목이 있는지)를 함께 준다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `filter=saved`는 `feed_id`를 무시한다. `feed_id`를 고르면 그 피드의 글만 보인다.
+- `POST /api/items`(`{"url"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`·`save_busy`.
 - 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
 
 ## 6. 제약 조건

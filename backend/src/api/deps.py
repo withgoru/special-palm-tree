@@ -3,7 +3,7 @@
 import sqlite3
 from collections.abc import Callable, Generator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -32,6 +32,8 @@ class Context:
     post: Post
     now: Callable[[], int]
     fetch: Fetch
+    # Users whose page is being fetched for a save: one at a time each.
+    saving: set[int] = field(default_factory=set[int])
 
 
 def context(request: Request) -> Context:

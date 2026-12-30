@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { byDay, type Item, listItems, markAllRead, setRead, webUrl } from './items';
+import {
+	byDay,
+	deleteSaved,
+	type Item,
+	listItems,
+	markAllRead,
+	savePost,
+	saveProblem,
+	saveUrl,
+	setRead,
+	unsavePost,
+	webUrl
+} from './items';
 
 const answer = (status: number, body: unknown) =>
 	vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -27,6 +39,27 @@ describe('item calls', () => {
 			['/api/items/5', 'PATCH', '{"read":false}'],
 			['/api/items/read-all', 'POST', '{"filter":"all","before":100}']
 		]);
+	});
+
+	it('saves, unsaves and deletes', async () => {
+		const fetcher = answer(200, { id: 1, saved_id: 1, direct: false });
+
+		await saveUrl(fetcher, 'https://example.com');
+		await savePost(fetcher, 5);
+		await unsavePost(fetcher, 5);
+		await deleteSaved(fetcher, 6);
+
+		expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([
+			['/api/items', 'POST'],
+			['/api/items/5/save', 'POST'],
+			['/api/items/5/save', 'DELETE'],
+			['/api/items/6', 'DELETE']
+		]);
+	});
+
+	it('explains errors without their codes', () => {
+		expect(saveProblem('save_limit')).toContain('500');
+		expect(saveProblem('toString')).toBe(saveProblem(''));
 	});
 
 	it.each([
