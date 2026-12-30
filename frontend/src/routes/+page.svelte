@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { consent } from '#lib/analytics.svelte.js';
+	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import PrivacyNotice from '#lib/components/PrivacyNotice.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -48,6 +50,10 @@
 	</section>
 
 	<PrivacyNotice />
+	<!-- Who agreed here must be able to take it back here. -->
+	{#if consent.enabled}
+		<AnalyticsSetting />
+	{/if}
 	{#if mounted}
 		<LanguageSelect />
 	{/if}
