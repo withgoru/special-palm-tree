@@ -78,5 +78,6 @@
 	"feed_error_timeout": "사이트가 제때 응답하지 않았습니다.",
 	"feed_error_network": "사이트에 연결하지 못했습니다.",
 	"feed_error_http": "사이트가 오류로 응답했습니다 (HTTP {status}).",
-	"feed_error_fetch": "피드를 가져오지 못했습니다."
+	"feed_error_fetch": "피드를 가져오지 못했습니다.",
+	"feed_gone": "이미 해지된 피드입니다."
 }

@@ -96,6 +96,8 @@
 	});
 
 	async function toggle() {
+		// Closing would hide how a pending addition ends.
+		if (adding && open) return;
 		chosen = !open;
 		addError = undefined;
 		await tick();
@@ -126,6 +128,8 @@
 			return;
 		}
 		adding = true;
+		// Stays open on failure, even if a reading then finds the first feed.
+		chosen = true;
 		addError = undefined;
 		const result = await addFeed(fetch, url);
 		adding = false;
@@ -156,6 +160,24 @@
 		working = working.filter((other) => other !== id);
 	}
 
+	/** A button that was disabled while its request ran has lost the focus. */
+	async function refocus(id: string) {
+		await tick();
+		const active = document.activeElement;
+		if (!active || active === document.body) document.getElementById(id)?.focus();
+	}
+
+	/** The feed is no longer subscribed: take its row away. */
+	async function drop(id: number, text: string) {
+		version++;
+		feeds = feeds?.filter((feed) => feed.id !== id);
+		// With no feed left, the field opens again.
+		if (feeds?.length === 0 && !adding) chosen = undefined;
+		notice = text;
+		await tick();
+		addButton?.focus();
+	}
+
 	function ask(feed: Feed, opener: HTMLElement) {
 		removing = feed;
 		afterDialog = opener;
@@ -172,15 +194,10 @@
 		if (!result.ok && result.error !== 'not_found') {
 			if (signedOut(result.error)) return;
 			rowErrors[feed.id] = { code: result.error, retry: () => void remove(feed) };
+			await refocus(`remove-${feed.id}`);
 			return;
 		}
-		version++;
-		feeds = feeds?.filter(({ id }) => id !== feed.id);
-		// With no feed left, the field opens again.
-		if (feeds?.length === 0) chosen = undefined;
-		notice = m.feed_removed();
-		await tick();
-		addButton?.focus();
+		await drop(feed.id, m.feed_removed());
 	}
 
 	async function resume(feed: Feed) {
@@ -195,11 +212,18 @@
 			return;
 		}
 		if (signedOut(result.error)) return;
-		rowErrors[feed.id] = { code: result.error, retry: () => void resume(feed) };
-		if (result.error === 'not_stopped' || result.error === 'not_found') {
-			notice = problemText(result.error);
-			void load();
+		if (result.error === 'not_found') {
+			await drop(feed.id, m.feed_gone());
+			return;
 		}
+		rowErrors[feed.id] = { code: result.error, retry: () => void resume(feed) };
+		if (result.error === 'not_stopped') {
+			notice = problemText(result.error);
+			await load();
+		}
+		// The button is gone if the feed turned out not to be stopped.
+		const stopped = feeds?.find(({ id }) => id === feed.id)?.status === 'stopped';
+		await refocus(stopped ? `resume-${feed.id}` : `feed-${feed.id}`);
 	}
 </script>
 
@@ -322,6 +346,7 @@
 							<span>{m.feed_stopped()}</span>
 						</p>
 						<Button
+							id="resume-{feed.id}"
 							variant="outline"
 							class="mt-1 min-h-11 max-w-full whitespace-normal"
 							aria-label={m.feed_resume_name({ name: name(feed) })}
@@ -345,6 +370,7 @@
 					</div>
 				</div>
 				<Button
+					id="remove-{feed.id}"
 					variant="ghost"
 					size="icon-lg"
 					class="text-muted-foreground -mr-3 min-h-11 min-w-11"

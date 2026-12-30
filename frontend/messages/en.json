@@ -78,5 +78,6 @@
 	"feed_error_timeout": "The site did not answer in time.",
 	"feed_error_network": "Could not connect to the site.",
 	"feed_error_http": "The site answered with an error (HTTP {status}).",
-	"feed_error_fetch": "Could not fetch the feed."
+	"feed_error_fetch": "Could not fetch the feed.",
+	"feed_gone": "This feed is no longer in your list."
 }
