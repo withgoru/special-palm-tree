@@ -114,6 +114,32 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 1. Cloudflare 대시보드 → Workers & Pages → `special-palm-tree` → Settings → Build에서 Git repository 연결을 끊는다(Disconnect). GitHub의 Cloudflare App에서도 이 repo를 뺀다.
 2. 선택: Worker와 D1 데이터베이스 `special-palm-tree`를 삭제한다. 필요한 데이터가 없는지 먼저 확인한다. Turnstile은 지우지 않는다.
 
+## 로그인 설정 (Owner)
+
+아래 값이 없어도 API는 뜨고 `/api/ping`은 동작하지만, 코드 요청과 확인은 `503`(`unavailable`)으로 거부한다. 이 절차도 실제 계정에서 **확인 안 됨**이다.
+
+1. **Resend:** 계정을 만들고 Domains에서 보유 도메인(또는 하위 도메인)을 추가한다. 화면에 나온 DNS 레코드를 DNS에 넣고 "Verified"가 될 때까지 기다린다. API Keys에서 "Sending access" 권한만 주고, 그 도메인으로 제한한 키를 만든다.
+2. **Turnstile:** Cloudflare 대시보드 → Turnstile → 위젯 추가, 호스트 이름에 `DOMAIN`을 넣는다. Secret key는 아래 secret 파일에 넣는다. Site key는 비밀이 아니며 로그인 화면을 만들 때 쓴다.
+3. VM에 값을 넣고 다시 시작한다. `secrets.env`에는 `AUTH_SECRET`(`openssl rand -hex 32`의 결과, 32자 미만이면 없는 것으로 본다), `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`를, `app.env`에는 `MAIL_FROM`(인증한 도메인의 주소)과 `SIGNUP_MODE=invite`를 넣는다. 예전에 설치한 VM의 파일에는 이 줄이 없으니 직접 더한다(`install.sh`는 있는 파일을 덮어쓰지 않는다).
+
+   ```bash
+   sudo nano /etc/spt/secrets.env
+   sudo nano /etc/spt/app.env
+   sudo systemctl restart spt-api
+   ```
+
+   `AUTH_SECRET`을 바꾸면 보낸 코드는 못 쓰고 발송 제한 계산이 처음부터 시작한다. 로그인한 세션은 유지된다.
+
+4. **초대:** 관리자 화면은 없다. VM에서 DB를 열어 주소를 소문자로 넣는다. 초대 메일은 가지 않으므로 서비스 주소는 직접 알려준다. Owner 자신의 주소도 넣어야 첫 로그인이 된다.
+
+   ```bash
+   sudo -u spt-app sqlite3 /var/lib/spt/app.db
+   sqlite> INSERT INTO invites (email) VALUES (lower(trim('주소')));
+   sqlite> .quit
+   ```
+
+5. **시험 발송:** 로그인 화면이 생기기 전에는 Turnstile 토큰을 만들 수 없으므로, Resend 키와 도메인은 Resend 대시보드의 로그(또는 Resend의 API 시험)로 확인하고, 화면이 생긴 뒤 초대한 주소로 코드를 받아 본다. 실패는 `journalctl -u spt-api`에 `auth mail status=failed reason=…`로 남는다(주소와 코드는 남기지 않는다).
+
 ## 배포 동작
 
 - `spt-deploy.timer`가 5분마다 `main`을 확인한다. GitHub Actions의 `backend`, `frontend` 검사가 모두 성공한 커밋만 배포한다. 다른 앱의 검사는 보지 않는다. CI의 job 이름을 바꾸면 `deploy.py`의 `REQUIRED_CHECKS`도 바꾸고 다시 설치한다.
@@ -186,17 +212,24 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
    sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
    ```
 
-VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. 지금 코드는 비밀값을 쓰지 않는다.
+VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. `AUTH_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`가 여기에 있다("로그인 설정").
 
 ## 로컬 실행
 
-`backend/`에서 [README](../README.md)의 명령을 쓴다. 설정은 환경 변수다(비밀값 없음). VM에서는 `/etc/spt/app.env`에 둔다.
+`backend/`에서 [README](../README.md)의 명령을 쓴다. 설정은 환경 변수다. VM에서는 `/etc/spt/app.env`에, 비밀값은 `/etc/spt/secrets.env`에 둔다.
 
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
 | `DATABASE_PATH` | `backend/data/app.db` | SQLite 파일. 작업 잠금 파일 `job.lock`도 같은 폴더에 둔다 |
 | `FEED_URL` | `https://github.blog/feed/` | 주기 작업이 가져오는 공개 피드 |
-| `SERVICE_DOMAIN` | 없음 | 서비스 자신의 도메인(하위 도메인 포함 요청 거부). **운영에서는 반드시 넣는다** |
+| `SERVICE_DOMAIN` | 없음 | 서비스 자신의 도메인(하위 도메인 포함 요청 거부). **운영에서는 반드시 넣는다**. 상태를 바꾸는 API 요청의 `Origin`은 `https://이 값`이어야 하고, 없으면 `localhost`만 받는다 |
+| `SIGNUP_MODE` | `invite` | `open`이면 누구나 가입. 그 밖의 값은 `invite` |
+| `MAIL_FROM` | 없음 | 로그인 코드의 발신 주소 |
+| `MAIL_CONSOLE` | 없음 | `1`이면 코드를 메일 대신 콘솔에 출력. `SERVICE_DOMAIN`이 있으면 무시한다 |
+| `AUTH_SECRET` | 없음 | 코드·주소·IP의 HMAC 키(32자 이상) |
+| `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` | 없음 | 외부 서비스 키 |
+
+로컬에서 로그인하려면 `AUTH_SECRET`에 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 
 - `python src/job.py`는 피드를 한 번 가져와 `feed status=ok bytes=… items=…`처럼 개수와 상태 코드만 출력한다. 앞 실행이 끝나지 않았으면 `job status=skipped`로 끝난다.
 - 외부 요청은 환경의 HTTP 프록시를 쓰지 않는다. 프록시로만 밖에 나갈 수 있는 곳에서는 작업이 실패한다.
