@@ -22,6 +22,8 @@ export default defineConfig({
 			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
+	// Local development: the API of backend/ on the same origin, as in production.
+	server: { proxy: { '/api': 'http://127.0.0.1:8000' } },
 	// Fonts stay files on this origin instead of data: URIs.
 	build: { assetsInlineLimit: 0 },
 	test: {

@@ -1,0 +1,85 @@
+import { describe, expect, it, vi } from 'vitest';
+import { getSession, isEmail, requestCode, secondsLeft, toCode, verifyCode } from './auth';
+
+const answer = (status: number, body: unknown) =>
+	vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
+const offline = vi.fn<typeof fetch>(async () => {
+	throw new TypeError('offline');
+});
+
+const request = { email: 'a@example.com', turnstile_token: 't', locale: 'ko' };
+const check = { email: 'a@example.com', code: '012345', locale: 'ko' };
+
+describe('requestCode', () => {
+	it('posts JSON to the API', async () => {
+		const fetcher = answer(200, { status: 'ok' });
+
+		expect(await requestCode(fetcher, request)).toBe('sent');
+		expect(fetcher).toHaveBeenCalledWith('/api/auth/request', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(request)
+		});
+	});
+
+	it.each([
+		[400, 'turnstile_failed', 'human'],
+		[400, 'invalid_email', 'email'],
+		[400, 'invalid_request', 'failed'],
+		[503, 'unavailable', 'failed']
+	])('maps %i %s to %s', async (status, error, expected) => {
+		expect(await requestCode(answer(status, { error }), request)).toBe(expected);
+	});
+
+	it('fails without a network', async () => {
+		expect(await requestCode(offline, request)).toBe('failed');
+	});
+});
+
+describe('verifyCode', () => {
+	it.each([
+		[200, { status: 'ok' }, 'signed_in'],
+		[400, { error: 'invalid_code' }, 'code'],
+		[403, { error: 'signup_closed' }, 'closed'],
+		[403, { error: 'forbidden_origin' }, 'failed'],
+		[502, null, 'failed']
+	])('maps %i %j to %s', async (status, body, expected) => {
+		expect(await verifyCode(answer(status, body), check)).toBe(expected);
+	});
+});
+
+describe('getSession', () => {
+	it.each([
+		[200, 'in'],
+		[401, 'out'],
+		[500, 'unknown']
+	])('maps %i to %s', async (status, expected) => {
+		expect(await getSession(answer(status, {}))).toBe(expected);
+	});
+
+	it('does not sign out without a network', async () => {
+		expect(await getSession(offline)).toBe('unknown');
+	});
+});
+
+describe('input helpers', () => {
+	it.each([
+		['a@example.com', true],
+		['a@example', false],
+		['a b@example.com', false],
+		['', false]
+	])('isEmail(%j) is %s', (value, expected) => {
+		expect(isEmail(value)).toBe(expected);
+	});
+
+	it('keeps six digits', () => {
+		expect(toCode(' 012 345 ')).toBe('012345');
+		expect(toCode('ab1234567')).toBe('123456');
+	});
+
+	it('counts whole seconds down to zero', () => {
+		expect(secondsLeft(60_000, 0)).toBe(60);
+		expect(secondsLeft(60_000, 59_001)).toBe(1);
+		expect(secondsLeft(60_000, 90_000)).toBe(0);
+	});
+});

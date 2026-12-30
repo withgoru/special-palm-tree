@@ -36,6 +36,7 @@ DB_COPY_MAX_AGE = 29 * 86400
 # Only what a CSP needs: nothing that could end the quoted string in the Caddy config.
 CSP_PATTERN = re.compile(r"[A-Za-z0-9 ;:'=+/.*_-]+")
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
+SITE_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]*")
 
 
 class DeployError(Exception):
@@ -52,6 +53,7 @@ class Paths:
     build_home: Path = Path("/var/lib/spt-build")
     python: Path = Path("/opt/spt/python")
     lib: Path = Path("/usr/local/lib/spt")
+    app_env: Path = Path("/etc/spt/app.env")
 
 
 def ci_passed(payload: Mapping[str, Any], sha: str) -> bool:
@@ -91,6 +93,22 @@ def read_csp(headers_file: Path) -> str:
                 break
             return value
     raise DeployError("headers_bad_csp")
+
+
+def read_site_key(app_env: Path) -> str:
+    """The public Turnstile site key, which the frontend build puts in the page."""
+    try:
+        lines = app_env.read_text().splitlines()
+    except FileNotFoundError:
+        return ""
+    value = ""
+    for line in lines:
+        name, _, rest = line.partition("=")
+        if name == "TURNSTILE_SITE_KEY":
+            value = rest.strip()
+    if not SITE_KEY_PATTERN.fullmatch(value):
+        raise DeployError("bad_site_key")
+    return value
 
 
 def caddy_headers(csp: str) -> str:
@@ -186,6 +204,8 @@ class System:
             "UV_PYTHON_DOWNLOADS": "never",
             # No hard links into the build user's cache: seal() changes owners.
             "UV_LINK_MODE": "copy",
+            # Without it the build works, and the login screen cannot ask for codes.
+            "VITE_TURNSTILE_SITE_KEY": read_site_key(paths.app_env),
         }
         properties = [
             "MemoryMax=700M",

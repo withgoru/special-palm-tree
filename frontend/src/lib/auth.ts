@@ -1,0 +1,68 @@
+/** The sign-in calls of /api (backend/src/api/auth.py and me.py) and what their answers mean. */
+
+type Fetch = typeof fetch;
+
+/** How long "send again" stays disabled (user-flow.md section 2). */
+export const RESEND_SECONDS = 60;
+
+async function send(fetcher: Fetch, path: string, body: object) {
+	try {
+		const response = await fetcher(path, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		const data: unknown = await response.json().catch(() => null);
+		const error = (data as { error?: unknown } | null)?.error;
+		return { ok: response.ok, error: typeof error === 'string' ? error : '' };
+	} catch {
+		return { ok: false, error: '' };
+	}
+}
+
+export async function requestCode(
+	fetcher: Fetch,
+	body: { email: string; turnstile_token: string; locale: string }
+) {
+	const { ok, error } = await send(fetcher, '/api/auth/request', body);
+	if (ok) return 'sent';
+	if (error === 'turnstile_failed') return 'human';
+	if (error === 'invalid_email') return 'email';
+	return 'failed';
+}
+
+export async function verifyCode(
+	fetcher: Fetch,
+	body: { email: string; code: string; locale: string }
+) {
+	const { ok, error } = await send(fetcher, '/api/auth/verify', body);
+	if (ok) return 'signed_in';
+	if (error === 'invalid_code') return 'code';
+	if (error === 'signup_closed') return 'closed';
+	return 'failed';
+}
+
+/** 'unknown' when the server gave no verdict: that is not the same as signed out. */
+export async function getSession(fetcher: Fetch) {
+	try {
+		const response = await fetcher('/api/me');
+		if (response.status === 401) return 'out';
+		return response.ok ? 'in' : 'unknown';
+	} catch {
+		return 'unknown';
+	}
+}
+
+/** A format check only; the server decides. Mirrors normalize_email in backend/src/core/auth.py. */
+export function isEmail(value: string) {
+	return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/** Keeps the digits, so that a pasted "123 456" works. */
+export function toCode(value: string) {
+	return value.replace(/\D/g, '').slice(0, 6);
+}
+
+export function secondsLeft(until: number, now: number) {
+	return Math.max(0, Math.ceil((until - now) / 1000));
+}
