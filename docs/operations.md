@@ -358,6 +358,7 @@ VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 
 |---|---|---|
 | 백업(버킷) | 29일 뒤 삭제(처리 지연 포함 최대 30일) | "백업 버킷"의 수명 주기 규칙, soft delete 끔 |
 | 배포 전 DB 사본 | 최대 29일 | `deploy/lib/deploy.py`의 `DB_COPY_MAX_AGE` (배포 타이머가 켜져 있을 때) |
+| 복구 때 옮겨 둔 DB(`/var/lib/spt-restore-old`) | 복구를 확인한 뒤 직접 삭제(최대 30일) | "복구" 4단계 |
 | 서버 로그 | 최대 30일 | "로그 보관 기간"의 VM 설정 (설정하지 않으면 기간 제한 없음) |
 
 버킷 설정은 `gcloud storage buckets describe gs://BUCKET`으로 확인한다. Resend, Cloudflare 등 외부 서비스가 남기는 로그는 각 서비스의 정책을 따른다.
