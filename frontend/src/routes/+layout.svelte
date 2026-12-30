@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import Warning from '~icons/iconoir/warning-triangle';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -29,6 +30,20 @@
 </a>
 
 <div class="flex min-h-dvh flex-col">
+	{#if !signedOut && data.disconnected}
+		<!-- user-flow.md section 4: on every screen. -->
+		<div role="alert" class="bg-muted wide:order-none order-first px-5 py-2">
+			<p class="mx-auto flex w-full max-w-[45rem] flex-wrap items-center gap-x-3">
+				<span class="text-warning flex items-center gap-1">
+					<Warning class="shrink-0" aria-hidden="true" />
+					{m.webhook_broken()}
+				</span>
+				<a href={resolve('/settings')} class="text-primary flex min-h-11 items-center underline">
+					{m.webhook_broken_link()}
+				</a>
+			</p>
+		</div>
+	{/if}
 	{#if !signedOut}
 		<nav
 			aria-label={m.nav_label()}

@@ -38,6 +38,7 @@ name = "backend"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpcore", extra = ["asyncio"] },
     { name = "uvicorn" },
@@ -54,6 +55,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "fastapi" },
     { name = "httpcore", extras = ["asyncio"], specifier = ">=1.0.9" },
     { name = "uvicorn", specifier = ">=0.58.0" },

@@ -48,14 +48,22 @@ export async function verifyCode(
 /** 'unknown' when the server gave no verdict: that is not the same as signed out. */
 export async function getSession(
 	fetcher: Fetch
-): Promise<{ state: 'in' | 'out' | 'unknown'; locale?: Locale }> {
+): Promise<{ state: 'in' | 'out' | 'unknown'; locale?: Locale; disconnected?: true }> {
 	try {
 		const response = await fetcher('/api/me');
 		if (response.status === 401) return { state: 'out' };
 		if (!response.ok) return { state: 'unknown' };
-		const data = (await response.json()) as { locale?: unknown } | null;
+		const data = (await response.json()) as {
+			locale?: unknown;
+			webhook_status?: unknown;
+		} | null;
 		const locale = data?.locale;
-		return { state: 'in', locale: isLocale(locale) ? (locale as Locale) : undefined };
+		return {
+			state: 'in',
+			locale: isLocale(locale) ? (locale as Locale) : undefined,
+			// Discord refused the webhook: every screen says so.
+			...(data?.webhook_status === 'invalid' && { disconnected: true })
+		};
 	} catch {
 		return { state: 'unknown' };
 	}

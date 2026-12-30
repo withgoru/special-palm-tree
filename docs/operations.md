@@ -148,6 +148,27 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 - 처음 설치할 때는 7단계에서 `app.env`에 함께 넣는다.
 - 이미 설치한 VM은 이 기능을 머지하기 **전에** `app.env`에 값을 넣고 `sudo systemctl disable --now spt-deploy.timer`로 자동 배포를 멈춘다. 머지한 뒤 아래 "`deploy/` 변경 반영"을 실행하면 타이머가 다시 켜지고 새 `deploy.py`가 값을 넣어 빌드한다.
 
+## Discord webhook 암호화 키 (Owner)
+
+저장하는 webhook 주소는 `WEBHOOK_KEY`로 암호화한다(AES-256-GCM). 값이 없거나 64자리 16진수가 아니면 API는 뜨지만 webhook 저장은 `503`(`unavailable`)으로 거부한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
+
+1. 키를 만든다.
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. VM의 `/etc/spt/secrets.env`에 `WEBHOOK_KEY=값`(따옴표 없이)으로 넣는다. 예전에 설치한 VM의 파일에는 이 줄이 없으니 직접 더한다. 값은 VM 밖(비밀번호 관리자 등)에도 보관하고, repo·issue·로그에는 적지 않는다.
+
+   ```bash
+   sudo nano /etc/spt/secrets.env
+   sudo systemctl restart spt-api
+   ```
+
+3. 설정 화면에서 webhook을 저장해 시험 메시지가 오는지 확인한다. 실패는 `journalctl -u spt-api`에 `webhook test status=failed reason=…`로 남는다(주소는 남기지 않는다).
+
+키를 잃거나 바꾸면 저장한 webhook을 풀 수 없다. 사용자가 설정에서 다시 저장해야 한다.
+
 ## 배포 동작
 
 - `spt-deploy.timer`가 5분마다 `main`을 확인한다. GitHub Actions의 `backend`, `frontend` 검사가 모두 성공한 커밋만 배포한다. 다른 앱의 검사는 보지 않는다. CI의 job 이름을 바꾸면 `deploy.py`의 `REQUIRED_CHECKS`도 바꾸고 다시 설치한다.
@@ -220,7 +241,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다.
    sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
    ```
 
-VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. `AUTH_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`가 여기에 있다("로그인 설정").
+VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다. `AUTH_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`, `WEBHOOK_KEY`가 여기에 있다("로그인 설정", "Discord webhook 암호화 키").
 
 ## 로컬 실행
 
@@ -235,6 +256,7 @@ VM을 잃었으면 첫 배포 4·7단계로 새로 만든 뒤 위를 따른다. 
 | `MAIL_CONSOLE` | 없음 | `1`이면 코드를 메일 대신 콘솔에 출력. `SERVICE_DOMAIN`이 있으면 무시한다 |
 | `AUTH_SECRET` | 없음 | 코드·주소·IP의 HMAC 키(32자 이상) |
 | `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` | 없음 | 외부 서비스 키 |
+| `WEBHOOK_KEY` | 없음 | webhook 암호화 키(16진수 64자). 없으면 webhook을 저장할 수 없다 |
 
 로컬에서 화면으로 로그인하려면 `frontend/.env.example`을 `.env`로 복사하고(Cloudflare 시험용 site key), API의 `AUTH_SECRET`에는 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 

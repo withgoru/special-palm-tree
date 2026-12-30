@@ -9,9 +9,21 @@
 		{ locale: 'en', name: 'English' }
 	] as const;
 
+	/** save: stores the choice in the account first. False keeps the old language. */
+	let { save }: { save?: (locale: 'ko' | 'en') => Promise<boolean> } = $props();
+
+	let saving = $state(false);
+
 	// Messages are not reactive, so the page is loaded again in the new language.
-	function choose(locale: 'ko' | 'en') {
+	async function choose(locale: 'ko' | 'en') {
+		if (saving) return;
 		const changed = locale !== getLocale();
+		if (save) {
+			saving = true;
+			const saved = await save(locale);
+			saving = false;
+			if (!saved) return;
+		}
 		pickLocale(locale);
 		if (changed) location.reload();
 	}
