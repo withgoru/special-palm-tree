@@ -1,6 +1,7 @@
 <!-- shadcn-svelte's Alert Dialog (bits-ui), in the one shape the screens need. -->
 <script lang="ts">
 	import { AlertDialog } from 'bits-ui';
+	import type { Snippet } from 'svelte';
 	import { buttonVariants } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -10,6 +11,8 @@
 		description,
 		action,
 		variant = 'destructive',
+		disabled = false,
+		children,
 		onconfirm,
 		oncancel,
 		onclosed
@@ -20,6 +23,10 @@
 		action: string;
 		/** default: for an action that removes nothing. */
 		variant?: 'default' | 'destructive';
+		/** The action cannot be taken yet. */
+		disabled?: boolean;
+		/** Shown under the description. */
+		children?: Snippet;
 		onconfirm: () => void;
 		oncancel: () => void;
 		/** Where the focus goes once the dialog has closed. */
@@ -43,12 +50,14 @@
 			<AlertDialog.Description class="text-muted-foreground">
 				{description}
 			</AlertDialog.Description>
+			{@render children?.()}
 			<div class="flex flex-wrap justify-end gap-2">
 				<AlertDialog.Cancel class={buttonVariants({ variant: 'outline', class: 'min-h-11' })}>
 					{m.cancel()}
 				</AlertDialog.Cancel>
 				<AlertDialog.Action
 					class={buttonVariants({ variant, class: 'min-h-11' })}
+					{disabled}
 					onclick={onconfirm}
 				>
 					{action}

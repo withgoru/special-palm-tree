@@ -10,7 +10,7 @@ from fastapi import APIRouter, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from adapters.auth_store import delete_user_sessions
+from adapters.auth_store import delete_account, delete_user_sessions
 from adapters.db import connect
 from adapters.services import ServiceError, send_webhook_check
 from adapters.webhook_crypto import decrypt, encrypt
@@ -22,7 +22,7 @@ from adapters.webhook_store import (
     stored_webhook,
 )
 from api.deps import SESSION_COOKIE, ApiError, Context, Ctx, CurrentUser, Db
-from core.auth import normalize_locale
+from core.auth import is_delete_phrase, normalize_locale
 from core.webhook import MAX_INPUT, is_webhook_url, last4
 
 router = APIRouter(prefix="/api/me")
@@ -35,6 +35,10 @@ class NewWebhook(BaseModel):
 
 class NewLocale(BaseModel):
     locale: Annotated[str, Field(max_length=16)]
+
+
+class Deletion(BaseModel):
+    confirm: Annotated[str, Field(max_length=64)]
 
 
 @router.get("")
@@ -115,5 +119,20 @@ def delete_webhook(user: CurrentUser, con: Db) -> dict[str, str]:
 @router.post("/logout-all")
 def logout_all(response: Response, user: CurrentUser, con: Db) -> dict[str, str]:
     delete_user_sessions(con, user.id)
+    _end_session(response)
+    return {"status": "ok"}
+
+
+def _end_session(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="lax")
+
+
+@router.delete("")
+def delete_me(
+    body: Deletion, response: Response, user: CurrentUser, ctx: Ctx, con: Db
+) -> dict[str, str]:
+    if not is_delete_phrase(body.confirm):
+        raise ApiError(400, "confirmation_mismatch")
+    delete_account(con, user.id, ctx.now())
+    _end_session(response)
     return {"status": "ok"}

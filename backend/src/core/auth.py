@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Literal
@@ -23,6 +24,11 @@ TOTAL_PER_DAY = 50
 RESERVED_FOR_USERS = 20
 
 Locale = Literal["ko", "en"]
+
+# Typed to delete an account. The screen shows the one of its language, which need
+# not be the account's, so either is taken. Same as delete_phrase in
+# frontend/messages.
+DELETE_PHRASES: dict[Locale, str] = {"en": "delete my account", "ko": "계정 삭제"}
 
 _EMAIL = re.compile(r"[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
 _CODE = re.compile(r"[0-9]{6}")
@@ -50,6 +56,11 @@ def normalize_locale(value: str | None) -> Locale:
 
 def normalize_signup_mode(value: str) -> Literal["invite", "open"]:
     return "open" if value == "open" else "invite"
+
+
+def is_delete_phrase(value: str) -> bool:
+    typed = unicodedata.normalize("NFC", value).strip().casefold()
+    return typed in DELETE_PHRASES.values()
 
 
 def is_code(value: str) -> bool:

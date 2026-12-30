@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { deleteAccount, isPhrase, logOut, logOutAll } from '#lib/account.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -34,6 +35,14 @@
 	let removeButton = $state<HTMLButtonElement | null>(null);
 	let heading = $state<HTMLHeadingElement>();
 
+	let leaving = $state(false);
+	let logoutFailed = $state(false);
+	let deleting = $state(false);
+	let phrase = $state('');
+	let deleteFailed = $state(false);
+	let deleteButton = $state<HTMLButtonElement | null>(null);
+
+	const phraseTyped = $derived(isPhrase(phrase, m.delete_phrase()));
 	const connected = $derived(webhook?.webhook_status === 'ok');
 	const formOpen = $derived(webhook !== undefined && (!connected || replacing));
 
@@ -128,6 +137,36 @@
 		await invalidateAll();
 		await tick();
 		input?.focus();
+	}
+
+	/** A full load, so that nothing of the account stays on the screen. */
+	const toLogin = () => location.replace(resolve('/login'));
+
+	async function leave(call: typeof logOut) {
+		if (leaving) return;
+		leaving = true;
+		logoutFailed = false;
+		const result = await call(fetch);
+		if (result.ok || result.error === 'unauthorized') return toLogin();
+		leaving = false;
+		logoutFailed = true;
+	}
+
+	function closeDelete() {
+		deleting = false;
+		phrase = '';
+		deleteFailed = false;
+	}
+
+	async function destroy() {
+		if (leaving || !phraseTyped) return;
+		leaving = true;
+		deleteFailed = false;
+		const result = await deleteAccount(fetch, phrase);
+		// unauthorized: it is already gone, or the session ended and login says so.
+		if (result.ok || result.error === 'unauthorized') return toLogin();
+		leaving = false;
+		deleteFailed = true;
 	}
 
 	async function storeLocale(locale: Locale) {
@@ -270,6 +309,81 @@
 		{/if}
 	</div>
 </section>
+
+<section aria-labelledby="account-heading" class="mt-8">
+	<h2 id="account-heading" class="font-heading font-bold">{m.account_heading()}</h2>
+	<div class="mt-2 flex flex-wrap gap-2">
+		<Button
+			variant="outline"
+			class="min-h-11 max-w-full whitespace-normal"
+			disabled={leaving}
+			onclick={() => leave(logOut)}
+		>
+			{m.logout()}
+		</Button>
+		<Button
+			variant="outline"
+			class="min-h-11 max-w-full whitespace-normal"
+			disabled={leaving}
+			onclick={() => leave(logOutAll)}
+		>
+			{m.logout_all()}
+		</Button>
+	</div>
+	<div aria-live="polite">
+		{#if logoutFailed}
+			<p class="text-destructive text-sm">{m.error_failed()}</p>
+		{/if}
+	</div>
+	<Button
+		bind:ref={deleteButton}
+		variant="ghost"
+		class="text-destructive mt-4 min-h-11"
+		disabled={leaving}
+		onclick={() => (deleting = true)}
+	>
+		{m.account_delete()}
+	</Button>
+</section>
+
+<ConfirmDialog
+	open={deleting}
+	title={m.account_delete_title()}
+	description={m.account_delete_body()}
+	action={m.account_delete()}
+	disabled={!phraseTyped || leaving}
+	onconfirm={destroy}
+	oncancel={closeDelete}
+	onclosed={() => deleteButton?.focus()}
+>
+	<p class="text-muted-foreground text-sm">{m.account_delete_remains()}</p>
+	<form
+		class="flex flex-col gap-1"
+		novalidate
+		onsubmit={(event) => {
+			event.preventDefault();
+			void destroy();
+		}}
+	>
+		<label for="delete-phrase">{m.delete_phrase_label({ phrase: m.delete_phrase() })}</label>
+		<Input
+			bind:value={phrase}
+			id="delete-phrase"
+			type="text"
+			autocomplete="off"
+			autocapitalize="off"
+			autocorrect="off"
+			spellcheck="false"
+			enterkeyhint="done"
+			readonly={leaving}
+		/>
+		<div aria-live="polite">
+			{#if deleteFailed}
+				<p class="text-destructive text-sm">{m.error_failed()}</p>
+			{/if}
+		</div>
+	</form>
+</ConfirmDialog>
 
 <ConfirmDialog
 	open={confirming}

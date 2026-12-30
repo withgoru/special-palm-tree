@@ -196,3 +196,37 @@ def delete_session(con: sqlite3.Connection, session_hash: str) -> None:
 
 def delete_user_sessions(con: sqlite3.Connection, user_id: int) -> None:
     con.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def delete_account(con: sqlite3.Connection, user_id: int, now: int) -> None:
+    """Remove the user's data and the feeds nobody else subscribes to (design.md 3).
+
+    deleted_accounts is written in the same transaction: a restore relies on it.
+    Login codes (hashes only) stay, for the send limits.
+    """
+    # Overwrite what is removed, so it does not linger in free pages and later
+    # backups.
+    con.execute("PRAGMA secure_delete = ON")
+    with write(con):
+        row = con.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+        # Already deleted by another request.
+        if row is None:
+            return
+        feeds = con.execute(
+            "SELECT feed_id FROM subscriptions WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        con.execute(
+            "INSERT INTO deleted_accounts (user_id, deleted_at) VALUES (?, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET deleted_at = excluded.deleted_at",
+            (user_id, now),
+        )
+        con.execute("DELETE FROM invites WHERE email = ?", row)
+        # Cascades: sessions, subscriptions, saved items, read states, deliveries
+        # and rate_events. The webhook is a column of the row.
+        con.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        # Their items go with them; another user's saved copy of one stays.
+        con.executemany(
+            "DELETE FROM feeds WHERE id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM subscriptions WHERE feed_id = feeds.id)",
+            feeds,
+        )

@@ -360,7 +360,7 @@ DELETE FROM users WHERE email = lower(trim('주소'));
 DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);
 ```
 
-**계정 삭제 기능(#26)은 아직 없다.** 그래서 지금 `deleted_accounts`는 비어 있고, 실제 삭제를 거친 재삭제는 시험하지 않았다. #26은 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`를 남겨야 하고, 만든 뒤 "백업 → 계정 삭제 → 복구 → 재삭제"를 다시 시험한다.
+계정 삭제(`DELETE /api/me`)는 삭제와 같은 트랜잭션에서 `deleted_accounts`에 `user_id`와 시각을 남긴다. "백업 → 계정 삭제 → 목록 내보내기 → 복구 → 재삭제"는 두 사용자를 둔 임시 DB에서 2단계의 내보내기 SQL과 4단계의 SQL을 로컬로 실행해 확인했다(세션을 빼고 모든 표가 삭제 직후와 같았다). 3단계와 실제 VM·백업에서는 **확인 안 됨**이다.
 
 VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 만든 뒤 위를 따른다. secret 파일(`/etc/spt/secrets.env`)은 VM 밖에도 따로 보관한다("secret 목록과 교체").
 
