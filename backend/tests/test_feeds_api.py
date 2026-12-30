@@ -265,6 +265,7 @@ def test_finds_the_feed_of_a_site(world: World) -> None:
         ("http://169.254.169.254/latest", "blocked_url"),
         ("https://app.example/feed", "blocked_url"),
         ("file:///etc/passwd", "blocked_url"),
+        ("https://" + "a." * 1500 + "com/feed", "feed_not_found"),
         # One link is followed once: another page is not searched.
         ("/", "not_feed"),
     ],

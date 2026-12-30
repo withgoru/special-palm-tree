@@ -8,6 +8,13 @@ from xml.etree.ElementTree import Element, TreeBuilder
 from xml.parsers import expat
 
 MAX_ITEMS = 200
+# Bounds on the parsed tree, so that 1 MB of input cannot use much memory. expat
+# repeats the namespace URI in every prefixed name.
+MAX_NAMESPACE = 256
+MAX_ELEMENTS = 50_000
+MAX_ATTRIBUTES = 20_000
+MAX_DEPTH = 100
+MAX_NAME_CHARS = 500_000  # total length of the distinct expanded names
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _RSS1 = "{http://purl.org/rss/1.0/}"
@@ -75,27 +82,80 @@ def _to_utf8(data: bytes) -> tuple[bytes, str | None]:
         raise FeedError("invalid_xml") from error
 
 
-def _parse_xml(data: bytes) -> Element:
-    data, encoding = _to_utf8(data)
+def _check_size(data: bytes, encoding: str | None) -> None:
+    """Reject a tree that would be too large, before namespaces are expanded."""
+    # Without namespace processing a name costs no more than its bytes.
+    parser = expat.ParserCreate(encoding)
+    parser.StartDoctypeDeclHandler = _reject_doctype
+    elements = attributes = depth = 0
+
+    def start(_: str, attrs: dict[str, str]) -> None:
+        nonlocal elements, attributes, depth
+        elements += 1
+        attributes += len(attrs)
+        depth += 1
+        if (
+            elements > MAX_ELEMENTS
+            or attributes > MAX_ATTRIBUTES
+            or depth > MAX_DEPTH
+            or any(
+                len(value) > MAX_NAMESPACE
+                for name, value in attrs.items()
+                if name == "xmlns" or name.startswith("xmlns:")
+            )
+        ):
+            raise FeedError("invalid_xml")
+
+    def end(_: str) -> None:
+        nonlocal depth
+        depth -= 1
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.Parse(data, True)
+
+
+def _build(data: bytes, encoding: str | None) -> Element:
     builder = TreeBuilder()
     parser = expat.ParserCreate(encoding, namespace_separator="}")
     parser.StartDoctypeDeclHandler = _reject_doctype
+    # One string per distinct name: every element would otherwise get its own.
+    names: dict[str, str] = {}
+    name_chars = 0
+
+    def qualified(name: str) -> str:
+        nonlocal name_chars
+        known = names.get(name)
+        if known is None:
+            name_chars += len(name)
+            if name_chars > MAX_NAME_CHARS:
+                raise FeedError("invalid_xml")
+            known = names[name] = _qualified(name)
+        return known
 
     def start(name: str, attrs: dict[str, str]) -> None:
-        builder.start(_qualified(name), attrs)
+        for key in attrs:
+            qualified(key)
+        builder.start(qualified(name), attrs)
 
     def end(name: str) -> None:
-        builder.end(_qualified(name))
+        builder.end(qualified(name))
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = builder.data
+    parser.Parse(data, True)
+    return builder.close()
+
+
+def _parse_xml(data: bytes) -> Element:
+    data, encoding = _to_utf8(data)
     try:
-        parser.Parse(data, True)
+        _check_size(data, encoding)
+        return _build(data, encoding)
     except (expat.ExpatError, LookupError, ValueError) as error:
         # LookupError/ValueError: unknown or unsupported encoding.
         raise FeedError("invalid_xml") from error
-    return builder.close()
 
 
 def _text(element: Element, tag: str) -> str:

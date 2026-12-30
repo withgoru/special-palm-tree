@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
@@ -13,6 +14,10 @@ from core.items import MAX_URL, clean_title
 MAX_FEEDS_PER_USER = 20
 MAX_FEEDS = 90
 ADDS_PER_DAY = 30
+# At most this many documents are parsed at once; the rest wait in line. Not an
+# asyncio.Semaphore, which is bound to one event loop.
+MAX_PARSES = 2
+_parsers = ThreadPoolExecutor(MAX_PARSES, thread_name_prefix="parse")
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,7 @@ def looks_like_html(data: bytes) -> bool:
 
 async def _off_loop[T](parse: Callable[[bytes], T], data: bytes) -> T:
     # Up to 1 MB of parsing would stall every other request.
-    return await asyncio.to_thread(parse, data)
+    return await asyncio.get_running_loop().run_in_executor(_parsers, parse, data)
 
 
 def _found(url: str, feed: Feed) -> Found:
@@ -77,6 +82,8 @@ async def find_feed(
         if not looks_like_html(page.body):
             raise
     links = await _off_loop(find_feed_links, page.body)
+    # Longer ones could not be stored, and IDNA is slow on a long host.
+    links = [link for link in links if len(link) <= MAX_URL]
     if not links:
         raise FeedError("feed_not_found")
     try:
