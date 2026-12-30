@@ -12,6 +12,7 @@ from test_feeds_api import World, code_of
 from test_items_api import feed, get, ids, item, read, read_all
 
 from adapters.delivery import deliver_due
+from adapters.http import parse_url
 from adapters.services import Reply
 from adapters.webhook_crypto import encrypt
 from api.deps import Context
@@ -352,3 +353,8 @@ def test_pages_through_posts_and_saved_items(world: World) -> None:
 )
 def test_page_title(data: bytes, title: str) -> None:
     assert page_title(data) == title
+
+
+def test_an_overlong_host_is_refused_before_encoding() -> None:
+    with pytest.raises(ValueError, match="forbidden host"):
+        parse_url(f"https://{'a' * 254}.com/", None)

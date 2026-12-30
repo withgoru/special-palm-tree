@@ -57,6 +57,9 @@ def parse_url(url: str, base: str | None, service_domain: str = "") -> Url:
     if "[" in parts.netloc:
         host = f"[{host}]"
     else:
+        # No DNS name is longer, and encoding a long one stalls the only process.
+        if len(host) > 253:
+            raise ValueError("forbidden host")
         host = _ascii_host(host)
         if not set(host) <= _HOST_CHARS:
             raise ValueError("forbidden host")
