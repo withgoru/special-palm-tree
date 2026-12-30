@@ -74,6 +74,19 @@ export async function getSession(fetcher: Fetch): Promise<{
 	}
 }
 
+/**
+ * Whether this browser last had a session, for the script in src/app.html. Only a hint for where
+ * "/" goes: no answer from the server leaves it as it was.
+ */
+export function rememberSession(state: 'in' | 'out' | 'unknown') {
+	try {
+		if (state === 'in') localStorage.setItem('signed-in', '1');
+		else if (state === 'out') localStorage.removeItem('signed-in');
+	} catch {
+		// Storage is blocked.
+	}
+}
+
 /** A format check only; the server decides. Mirrors normalize_email in backend/src/core/auth.py. */
 export function isEmail(value: string) {
 	return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);

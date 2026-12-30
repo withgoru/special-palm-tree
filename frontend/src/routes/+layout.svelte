@@ -2,6 +2,7 @@
 	import '../app.css';
 	import '#lib/i18n/locale.js';
 	import { onMount } from 'svelte';
+	import { browser } from '$app/env';
 	import { afterNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -15,15 +16,18 @@
 	let { children, data } = $props();
 
 	const links = [
-		{ route: '/', label: m.nav_items },
+		{ route: '/posts', label: m.nav_items },
 		{ route: '/feeds', label: m.nav_feeds },
 		{ route: '/settings', label: m.nav_settings }
 	] as const;
 
-	const signedOut = $derived(page.url.pathname === resolve('/login'));
+	// The landing and login pages have no menu.
+	const bare = $derived(
+		page.url.pathname === resolve('/') || page.url.pathname === resolve('/login')
+	);
 	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
 
-	document.documentElement.lang = getLocale();
+	if (browser) document.documentElement.lang = getLocale();
 
 	onMount(() => void startAnalytics(fetch));
 	afterNavigate(() => pageView());
@@ -43,7 +47,7 @@
 </a>
 
 <div class="flex min-h-dvh flex-col">
-	{#if !signedOut && (data.disconnected || data.unreadable)}
+	{#if !bare && (data.disconnected || data.unreadable)}
 		<!-- user-flow.md section 4: on every screen. -->
 		<div role="alert" class="bg-muted wide:order-none order-first px-5 py-2">
 			<p class="mx-auto flex w-full max-w-[45rem] flex-wrap items-center gap-x-3">
@@ -58,7 +62,7 @@
 		</div>
 	{/if}
 	<ConsentBanner />
-	{#if !signedOut}
+	{#if !bare}
 		<nav
 			aria-label={m.nav_label()}
 			class="bg-background wide:static wide:order-none sticky bottom-0 z-10 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"

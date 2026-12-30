@@ -122,7 +122,7 @@
 		if (result === 'signed_in') {
 			track('login');
 			// A full load, so that nothing from before sign-in stays. busy stays on until then.
-			location.replace(resolve('/'));
+			location.replace(resolve('/posts'));
 			return;
 		}
 		busy = false;
@@ -247,6 +247,9 @@
 			</form>
 		{/if}
 
+		<a href={resolve('/')} class="text-primary flex min-h-11 items-center self-start underline">
+			{m.landing_link()}
+		</a>
 		<PrivacyNotice />
 		<!-- Turning it off reloads the page, which would drop the code step. -->
 		{#if consent.enabled && step === 'email'}

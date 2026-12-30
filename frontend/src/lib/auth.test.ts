@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getSession, isEmail, requestCode, secondsLeft, toCode, verifyCode } from './auth';
+import {
+	getSession,
+	isEmail,
+	rememberSession,
+	requestCode,
+	secondsLeft,
+	toCode,
+	verifyCode
+} from './auth';
 
 const answer = (status: number, body: unknown) =>
 	vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -86,5 +94,22 @@ describe('input helpers', () => {
 		expect(secondsLeft(60_000, 0)).toBe(60);
 		expect(secondsLeft(60_000, 59_001)).toBe(1);
 		expect(secondsLeft(60_000, 90_000)).toBe(0);
+	});
+});
+
+describe('rememberSession', () => {
+	it('keeps the flag only while signed in', () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('localStorage', {
+			setItem: (key: string, value: string) => store.set(key, value),
+			removeItem: (key: string) => store.delete(key)
+		});
+
+		rememberSession('in');
+		rememberSession('unknown');
+		expect(store.get('signed-in')).toBe('1');
+		rememberSession('out');
+		expect(store.has('signed-in')).toBe(false);
+		vi.unstubAllGlobals();
 	});
 });

@@ -1,3 +1,4 @@
+import { building } from '$app/env';
 import { defineCustomClientStrategy } from '#lib/paraglide/runtime.js';
 
 export type Locale = 'ko' | 'en';
@@ -42,7 +43,9 @@ export function setAccountLocale(locale: Locale | undefined) {
 // Order (design.md): picked in this browser, then the account, then the browser language.
 // Paraglide's own localStorage strategy is not used: it stores the browser language too.
 defineCustomClientStrategy('custom-preferred', {
-	getLocale: () => pickedLocale() ?? account ?? browserLocale(navigator.languages),
+	// The prerendered page is in Korean, whatever the language of the build machine.
+	getLocale: () =>
+		building ? 'ko' : (pickedLocale() ?? account ?? browserLocale(navigator.languages)),
 	// Paraglide calls this with whatever it resolved first, which is not a choice.
 	setLocale: () => {}
 });
