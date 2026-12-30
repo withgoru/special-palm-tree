@@ -1,5 +1,6 @@
 import pytest
 
+from core import items
 from core.feed import FeedItem, read_feed
 from core.items import FIRST_ITEMS, Row, dedupe_key, first_rows, parse_date
 from core.subscribe import looks_like_html
@@ -89,3 +90,16 @@ def test_html_is_recognised(data: bytes) -> None:
 )
 def test_other_documents_are_not_html(data: bytes) -> None:
     assert not looks_like_html(data)
+
+
+def test_an_unreadable_item_is_only_marked_as_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(_: str) -> str:
+        raise AssertionError
+
+    monkeypatch.setattr(items, "html_to_text", fail)
+
+    assert items.first_rows([FeedItem("g", "/a", "t")], "https://example.com/") == [
+        Row(dedupe_key(FeedItem("g", "", "")))
+    ]

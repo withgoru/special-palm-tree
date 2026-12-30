@@ -5,11 +5,14 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from ipaddress import IPv6Address, ip_address, ip_network
+from typing import Protocol
 
 from core.feed import FeedError
 
 MAX_BYTES = 1_000_000
 MAX_REDIRECTS = 3
+# A longer or non-ASCII ETag or Last-Modified is not kept.
+MAX_VALIDATOR = 1000
 
 _GLOBAL_UNICAST = ip_network("2000::/3")
 # Inside ranges that ipaddress may call global, but that tunnel or relay to IPv4.
@@ -38,12 +41,24 @@ class Response:
     status: int
     location: str | None
     chunks: AsyncIterator[bytes]
+    etag: str | None = None
+    last_modified: str | None = None
+    retry_after: str | None = None
 
 
 @dataclass(frozen=True)
 class Page:
     url: str  # after redirects, for resolving relative links
     body: bytes
+    etag: str | None = None
+    last_modified: str | None = None
+    not_modified: bool = False  # 304: the body is empty
+
+
+class ConditionalFetch(Protocol):
+    def __call__(
+        self, url: str, *, etag: str | None = None, last_modified: str | None = None
+    ) -> Awaitable[Page]: ...
 
 
 Parse = Callable[[str, str | None], Url]
@@ -80,6 +95,13 @@ def is_public_address(address: str) -> bool:
     return ip.is_global and not ip.is_multicast and not ip.is_reserved
 
 
+def _validator(value: str | None) -> str | None:
+    """A value that can be stored and sent back in a request header."""
+    if not value or len(value) > MAX_VALIDATOR:
+        return None
+    return value if value.isascii() and value.isprintable() else None
+
+
 async def _read_capped(chunks: AsyncIterator[bytes], limit: int) -> bytes:
     body = bytearray()
     async for chunk in chunks:
@@ -89,8 +111,13 @@ async def _read_capped(chunks: AsyncIterator[bytes], limit: int) -> bytes:
     return bytes(body)
 
 
-async def fetch_capped(url: str, parse: Parse, request: Request) -> Page:
-    """GET url, checking every redirect target before following it."""
+async def fetch_capped(
+    url: str, parse: Parse, request: Request, conditional: bool = False
+) -> Page:
+    """GET url, checking every redirect target before following it.
+
+    304 is a success only if the request was conditional.
+    """
     base: str | None = None
     for _ in range(MAX_REDIRECTS + 1):
         try:
@@ -103,8 +130,18 @@ async def fetch_capped(url: str, parse: Parse, request: Request) -> Page:
             if response.status in (301, 302, 303, 307, 308) and response.location:
                 url, base = response.location, target.href
                 continue
-            if response.status != 200:
-                raise FeedError(f"http_{response.status}")
-            body = await _read_capped(response.chunks, MAX_BYTES)
-            return Page(target.href, body)
+            not_modified = conditional and response.status == 304
+            if response.status != 200 and not not_modified:
+                wait = response.retry_after if response.status in (429, 503) else None
+                raise FeedError(f"http_{response.status}", wait)
+            body = (
+                b"" if not_modified else await _read_capped(response.chunks, MAX_BYTES)
+            )
+            return Page(
+                target.href,
+                body,
+                _validator(response.etag),
+                _validator(response.last_modified),
+                not_modified,
+            )
     raise FeedError("too_many_redirects")

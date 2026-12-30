@@ -119,6 +119,8 @@ class _PinnedBackend(httpcore.AsyncNetworkBackend):
 async def fetch_page(
     url: str,
     *,
+    etag: str | None = None,
+    last_modified: str | None = None,
     service_domain: str = "",
     resolve: Resolve = resolve_host,
     dial: httpcore.AsyncNetworkBackend | None = None,
@@ -126,12 +128,23 @@ async def fetch_page(
 ) -> Page:
     """GET a public http(s) URL. Raise FeedError with a classification code.
 
+    etag and last_modified make the request conditional.
+
     resolve, dial and ssl_context exist for tests; application code leaves them.
     The address check is not replaceable.
     """
     # httpcore types this export as a union with its missing-extra stand-in.
     dial = dial or cast(httpcore.AsyncNetworkBackend, httpcore.AnyIOBackend())
     backend = _PinnedBackend(resolve, dial)
+
+    conditions = [
+        (name, value)
+        for name, value in (
+            ("If-None-Match", etag),
+            ("If-Modified-Since", last_modified),
+        )
+        if value
+    ]
 
     def parse(href: str, base: str | None) -> Url:
         return parse_url(href, base, service_domain)
@@ -151,7 +164,11 @@ async def fetch_page(
                     async with pool.stream(
                         "GET",
                         _wire_url(href),
-                        headers=[("Host", urlsplit(href).netloc), *_HEADERS],
+                        headers=[
+                            ("Host", urlsplit(href).netloc),
+                            *_HEADERS,
+                            *conditions,
+                        ],
                         extensions={"timeout": {"connect": CONNECT_SECONDS}},
                     ) as response:
                         headers = {
@@ -166,16 +183,21 @@ async def fetch_page(
                             value not in (b"", b"identity") for value in encodings
                         ):
                             raise FeedError("unsupported_encoding")
-                        location = headers.get(b"location")
+
+                        def text(name: bytes) -> str | None:
+                            value = headers.get(name)
+                            return value.decode("utf-8", "replace") if value else None
+
                         yield Response(
                             status=response.status,
-                            location=location.decode("utf-8", errors="replace")
-                            if location
-                            else None,
+                            location=text(b"location"),
                             chunks=response.aiter_stream(),
+                            etag=text(b"etag"),
+                            last_modified=text(b"last-modified"),
+                            retry_after=text(b"retry-after"),
                         )
 
-                return await fetch_capped(url, parse, request)
+                return await fetch_capped(url, parse, request, bool(conditions))
     except TimeoutError as error:
         raise FeedError("timeout") from error
 

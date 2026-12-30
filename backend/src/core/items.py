@@ -63,6 +63,20 @@ def clean_title(title: str, is_html: bool = False) -> str:
     return text[:MAX_TITLE]
 
 
+def _row(key: str, item: FeedItem, published: int | None, feed_url: str) -> Row:
+    try:
+        return Row(
+            key,
+            _web_url(item.link, feed_url),
+            clean_title(item.title, item.title_is_html),
+            html_to_text(item.summary)[:MAX_SUMMARY],
+            published,
+        )
+    except Exception:
+        # One unreadable item must not fail the feed. It counts as seen.
+        return Row(key)
+
+
 def first_rows(items: list[FeedItem], feed_url: str) -> list[Row]:
     """Rows of a first collection, oldest first so that ids follow recency.
 
@@ -76,13 +90,7 @@ def first_rows(items: list[FeedItem], feed_url: str) -> list[Row]:
     if all(published is not None for _, _, published in dated):
         dated.sort(key=lambda entry: entry[2] or 0, reverse=True)
     rows = [
-        Row(
-            key,
-            _web_url(item.link, feed_url),
-            clean_title(item.title, item.title_is_html),
-            html_to_text(item.summary)[:MAX_SUMMARY],
-            published,
-        )
+        _row(key, item, published, feed_url)
         for key, item, published in dated[:FIRST_ITEMS]
     ]
     rows += [Row(key) for key, _, _ in dated[FIRST_ITEMS:]]

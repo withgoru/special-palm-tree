@@ -33,9 +33,11 @@ _KOREAN = ("euc_kr", "cp949")
 class FeedError(Exception):
     """Carries a classification code only, never feed content."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, retry_after: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        # The raw header of a 429 or 503 response.
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
