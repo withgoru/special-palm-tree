@@ -290,7 +290,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 
    " > deleted.sql
    ```
 
-   명령이 실패하면(DB 손상, 디스크 손실) `deleted.sql` 대신 아래를 만든다. 카운터를 넉넉히 건너뛰어 ID 재사용을 막는다. 새 VM은 `deploy status=ok`가 나온 뒤(마이그레이션에 필요하다) 위의 `systemctl stop`부터 한다.
+   **새 VM이면**(빈 DB라 위 명령이 성공해도 쓸모가 없다) 또는 명령이 실패하면(DB 손상) `deleted.sql`을 아래로 만든다. 카운터를 넉넉히 건너뛰어 ID 재사용을 막는다. 새 VM은 `deploy status=ok`가 나온 뒤(마이그레이션에 필요하다) 위의 `systemctl stop`부터 한다.
 
    ```bash
    cat > deleted.sql <<'SQL'
@@ -301,30 +301,43 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. SQL 부분은 
    SQL
    ```
 
-3. 바꿔 넣고 마이그레이션을 적용한다.
+3. 백업을 확인한 뒤 바꿔 넣고 마이그레이션을 적용한다. 지금 DB는 지우지 않고 옮겨 둔다. 괄호 전체를 붙여 넣는다. 중간에 실패하면 거기서 멈추고 마지막 `3단계 ok`가 나오지 않는다. 그러면 4단계로 가지 않는다.
 
    ```bash
-   gunzip app-시각.db.gz
-   sudo rm -f /var/lib/spt/app.db /var/lib/spt/app.db-wal /var/lib/spt/app.db-shm
-   sudo install -m 0660 -o spt-app -g spt-db app-시각.db /var/lib/spt/app.db
-   sudo -u spt-app env DATABASE_PATH=/var/lib/spt/app.db /opt/spt/current/backend/.venv/bin/python -B /opt/spt/current/backend/src/migrate.py
+   (
+     set -eo pipefail
+     gunzip -kf app-시각.db.gz
+     [ "$(sqlite3 app-시각.db 'PRAGMA integrity_check;')" = ok ]
+     echo "백업의 계정 수: $(sqlite3 app-시각.db 'SELECT count(*) FROM users;')"
+     old=/var/lib/spt-restore-old/$(date +%Y%m%dT%H%M%S)
+     sudo install -d -m 0700 "$old"
+     sudo find /var/lib/spt -maxdepth 1 -name 'app.db*' -exec mv -t "$old" {} +
+     sudo install -m 0660 -o spt-app -g spt-db app-시각.db /var/lib/spt/app.db
+     sudo -u spt-app env DATABASE_PATH=/var/lib/spt/app.db /opt/spt/current/backend/.venv/bin/python -B /opt/spt/current/backend/src/migrate.py
+     echo '3단계 ok'
+   )
    ```
 
-4. 삭제했던 계정을 다시 삭제하고 서비스를 시작한다.
+4. 삭제했던 계정을 다시 삭제하고 서비스를 시작한다. 여기서도 SQL이 실패하면 서비스는 시작되지 않고 `deleted.sql`이 남는다.
 
    ```bash
-   { echo 'PRAGMA foreign_keys = ON;'; echo 'BEGIN;'; cat deleted.sql
-     echo 'DELETE FROM invites WHERE email IN (SELECT email FROM users WHERE id IN (SELECT user_id FROM deleted_accounts));'
-     echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
-     echo 'DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);'
-     echo 'DELETE FROM sessions;'
-     echo 'COMMIT;'
-   } | sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db
-   rm app-시각.db deleted.sql
-   sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
+   (
+     set -eo pipefail
+     test -f deleted.sql
+     { echo 'PRAGMA foreign_keys = ON;'; echo 'BEGIN;'; cat deleted.sql
+       echo 'DELETE FROM invites WHERE email IN (SELECT email FROM users WHERE id IN (SELECT user_id FROM deleted_accounts));'
+       echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
+       echo 'DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);'
+       echo 'DELETE FROM sessions;'
+       echo 'COMMIT;'
+     } | sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db
+     sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
+     rm app-시각.db app-시각.db.gz deleted.sql
+     echo '4단계 ok'
+   )
    ```
 
-   작업이 한 번 돈 뒤 `curl https://DOMAIN/health`가 `ok`인지 확인한다.
+   작업이 한 번 돈 뒤 `curl https://DOMAIN/health`가 `ok`인지 확인한다. 로그인과 데이터까지 확인했으면 옮겨 둔 이전 DB를 지운다(`sudo rm -rf /var/lib/spt-restore-old`). 개인정보 안내에 맞게 30일 안에 지운다.
 
 **삭제 목록을 잃은 경우:** 백업 뒤에 삭제한 계정은 알 수 있는 주소를 직접 지운다(`sudo -u spt-app sqlite3 /var/lib/spt/app.db`).
 
