@@ -71,8 +71,8 @@ docs/
 | `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송), `created_at` |
-| `app_state` | `key`, `value` (마지막 수집 cron 성공 시각) |
-| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 백업 보관 기간이 지나면 지운다) |
+| `app_state` | `key`, `value` (마지막 수집 cron 성공, 백업 업로드, 보관 정리 시각) |
+| `deleted_accounts` | `user_id`, `deleted_at` (백업 복구 후 재삭제용, 60일이 지나면 지운다) |
 | `login_codes` | `id`, `email_hash`, `challenge_hash`, `code_hash`, `expires_at`, `attempts`, `used_at`, `created_at`, `ip_hash` |
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
@@ -244,8 +244,9 @@ docs/
 ### 보관
 - 저장한 날(`created_at`)을 기준으로, 구독자가 모두 읽은 피드 글은 90일, 그렇지 않은 글은 180일 뒤 본문(제목, 요약, URL)을 비운다. `dedupe_key`는 남겨 다시 전송되지 않게 한다.
 - 저장 URL은 지우기 전까지 보관한다.
-- 만든 지 24시간이 지난 로그인 코드(발송 제한 계산에 필요)와 만료된 세션, 백업 보관 기간이 지난 `deleted_accounts` 행도 함께 지운다.
-- 보관 정리는 하루 한 번 별도 cron으로 나눠서 실행한다.
+- 만든 지 24시간이 지난 로그인 코드와 횟수 기록(`rate_events`, 발송·횟수 제한 계산에 24시간이 필요하다), 만료된 세션, 남긴 지 60일(백업 최대 보관 30일의 두 배)이 지난 `deleted_accounts` 행도 함께 지운다.
+- 90일 조건의 "모두 읽음"은 지금의 구독자 기준이다. 구독자가 없는 피드의 글은 180일을 따른다. 비운 글의 `pending` 전송은 같은 트랜잭션에서 지운다(`sent`·`failed`는 남긴다).
+- 보관 정리는 별도 cron 없이 주기 작업의 마지막 단계로 하루 한 번 한다. 한 실행에서 종류마다 500행까지만 처리하고, 종류마다 짧은 트랜잭션을 쓴다. 남은 것이 있으면 다음 실행이 이어 하고, 다 끝나면 `app_state`의 `cleaned_at`을 기록한다. (이전 Cloudflare D1 설계의 "일일 쓰기 한도"는 SQLite에는 없으므로, 한 실행의 작업량을 제한하는 것으로 대신한다.)
 
 ## 7. 보안
 
