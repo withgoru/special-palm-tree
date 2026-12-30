@@ -1,6 +1,7 @@
 """Settings from environment variables. Secrets are kept out of repr()."""
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,6 +9,8 @@ from pathlib import Path
 _BACKEND = Path(__file__).resolve().parents[2]
 # A shorter HMAC secret is treated as unset.
 MIN_AUTH_SECRET = 32
+# An AES-256 key as hex: openssl rand -hex 32
+_WEBHOOK_KEY = re.compile(r"[0-9a-fA-F]{64}")
 
 
 @dataclass(frozen=True)
@@ -22,11 +25,14 @@ class Settings:
     auth_secret: str = field(default="", repr=False)
     resend_api_key: str = field(default="", repr=False)
     turnstile_secret: str = field(default="", repr=False)
+    # Empty: no webhook can be saved or read.
+    webhook_key: bytes = field(default=b"", repr=False)
 
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     service_domain = env.get("SERVICE_DOMAIN", "")
     auth_secret = env.get("AUTH_SECRET", "")
+    webhook_key = env.get("WEBHOOK_KEY", "")
     return Settings(
         database_path=Path(env.get("DATABASE_PATH") or _BACKEND / "data" / "app.db"),
         service_domain=service_domain,
@@ -37,4 +43,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         auth_secret=auth_secret if len(auth_secret) >= MIN_AUTH_SECRET else "",
         resend_api_key=env.get("RESEND_API_KEY", ""),
         turnstile_secret=env.get("TURNSTILE_SECRET_KEY", ""),
+        webhook_key=(
+            bytes.fromhex(webhook_key) if _WEBHOOK_KEY.fullmatch(webhook_key) else b""
+        ),
     )

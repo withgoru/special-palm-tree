@@ -131,6 +131,7 @@ def test_signup_login_and_logout(world: World) -> None:
         "email": EMAIL,
         "locale": "ko",
         "webhook_status": "none",
+        "webhook_last4": None,
     }
 
     assert client.post("/api/auth/logout").status_code == 200

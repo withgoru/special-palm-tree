@@ -9,10 +9,10 @@ export const ssr = false;
 // Runs again on every change of page, which is where an expired session shows.
 export async function load({ url, fetch }) {
 	const onLogin = url.pathname === resolve('/login');
-	const { state: session, locale } = await getSession(fetch);
+	const { state: session, locale, disconnected = false } = await getSession(fetch);
 	// Before anything renders, so the first texts are in the account's language.
 	if (locale) setAccountLocale(locale);
 	if (session === 'out' && !onLogin) redirect(307, resolve('/login'));
 	if (session === 'in' && onLogin) redirect(307, resolve('/'));
-	return { unreachable: session === 'unknown' && !onLogin };
+	return { unreachable: session === 'unknown' && !onLogin, disconnected };
 }

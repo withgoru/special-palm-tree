@@ -118,8 +118,8 @@ docs/
 
 ### webhook 설정
 - 사용자는 자기 Discord webhook URL을 등록한다. URL을 해석해 호스트가 `discord.com`이고 경로가 `/api/webhooks/{숫자}/{토큰}` 전체와 일치하며 쿼리가 없는 것만 받는다. 리다이렉트는 따라가지 않는다.
-- 저장할 때 시험 메시지를 보내 확인한다(사용자당 시간당 5번).
-- AES-GCM(매번 새 nonce, `user_id`를 AAD로)으로 암호화해 저장하고, 키는 서버의 secret 파일에 둔다. 화면에는 등록 여부와 끝 4자리만 보여준다.
+- 저장할 때 시험 메시지를 보내 확인한다(사용자당 시간당 5번). 성공한 경우에만 저장하고, 실패한 시도도 횟수에 센다.
+- AES-GCM(매번 새 nonce, `user_id`를 AAD로)으로 암호화해 저장하고, 키는 서버의 secret 파일에 둔다(`WEBHOOK_KEY`, 없으면 저장을 거부한다). 화면에는 등록 여부와 끝 4자리만 보여준다.
 - Discord가 `401`/`404`를 주면 `invalid`로 바꾸고 전송을 멈춘 뒤 화면에 알린다.
 - `webhook_status`가 `ok`일 때만 전송 대기를 만든다. `invalid`가 되거나 webhook을 지우면 남은 대기를 지운다. 나중에 등록해도 지난 글은 보내지 않는다.
 
@@ -196,6 +196,8 @@ docs/
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL만) |
 
+- `GET /api/me`는 `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
+- `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.

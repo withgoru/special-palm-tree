@@ -1,4 +1,4 @@
-"""Turnstile and Resend. Both are fixed hosts, so this is not the SSRF-safe GET."""
+"""Turnstile, Resend and Discord webhooks: fixed hosts, so no SSRF-safe GET."""
 
 import asyncio
 import json
@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 import httpcore
 
 from core.auth import Locale, login_mail
+from core.webhook import check_message, is_webhook_url
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 RESEND_URL = "https://api.resend.com/emails"
@@ -83,3 +84,14 @@ async def send_login_mail(
     )
     if not 200 <= status < 300:
         raise ServiceError(f"http_{status}")
+
+
+async def send_webhook_check(send: Post, url: str, locale: Locale) -> int:
+    """Post the test message and return the status. The address is never logged."""
+    # Whatever the caller did, only a Discord webhook is ever requested.
+    if not is_webhook_url(url):
+        raise ServiceError("blocked_url")
+    status, _ = await send(
+        url, {"Content-Type": "application/json"}, check_message(locale)
+    )
+    return status
