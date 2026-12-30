@@ -201,7 +201,7 @@ ls /var/log/syslog /var/log/auth.log 2>/dev/null
 
 1. 가입하고 메일 주소를 인증한다. 알림 받을 주소가 alert contact에 있는지 확인한다.
 2. monitor 추가 → 종류 **Keyword**, URL `https://DOMAIN/health`, 키워드 `ok`, "키워드가 **없으면** 알림", 간격 5분, 알림 연락처 선택. 무료 플랜에서 Keyword를 고를 수 없으면 HTTP(s) 종류로 만든다(`503`이면 알림).
-3. 백업 감시: 먼저 VM에서 `curl -i https://DOMAIN/api/health/backup`이 `200`인지 확인하고, URL만 바꿔 같은 설정의 monitor를 하나 더 만든다. 이름으로 수집 알림과 구분한다. 무료 플랜의 uptime monitor가 1개뿐인 서비스(예: Sentry)에서는 둘 다 감시할 수 없다.
+3. 백업 감시: 먼저 `deploy status=ok`를 확인하고(앱 배포 전이면 `404`다) VM에서 `curl -i https://DOMAIN/api/health/backup`이 `200`인지 확인하고, URL만 바꿔 같은 설정의 monitor를 하나 더 만든다. 이름으로 수집 알림과 구분한다. 무료 플랜의 uptime monitor가 1개뿐인 서비스(예: Sentry)에서는 둘 다 감시할 수 없다.
 4. 알림 시험: VM에서 `sudo systemctl stop spt-api`를 실행하고 알림 메일을 확인한 뒤 `sudo systemctl start spt-api`를 실행한다.
 
 `stale` 알림까지 시험하려면 `sudo systemctl stop spt-job.timer`를 1시간 넘게 둔 뒤 다시 `start`한다. 백업 `stale` 알림은 기록한 시각을 지워 시험하고, 바로 백업을 다시 돌려 되살린다.
@@ -220,7 +220,7 @@ sudo systemctl start spt-backup
 | `502` | `journalctl -u spt-api -e` | `sudo systemctl restart spt-api`. 직전 배포 뒤라면 "롤백" |
 | `/health`가 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-job -e`, `df -h /` | 타이머가 없으면 `sudo systemctl start spt-job.timer`. 직전 배포 뒤라면 "롤백" |
 | 배포가 안 됨 | `journalctl -u spt-deploy -e` | "배포 동작" |
-| 백업 실패, `/api/health/backup`이 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-backup -e` | 버킷 이름과 권한을 확인하고 `sudo systemctl start spt-backup`. 로그가 `ok`인데 `stale`이면 "`deploy/` 변경 반영" |
+| 백업 실패, `/api/health/backup`이 `stale` | `systemctl list-timers 'spt-*'`, `journalctl -u spt-backup -e` | 버킷 이름과 권한을 확인하고 `sudo systemctl start spt-backup`. 로그가 `ok`인데 `stale`이면 "`deploy/` 변경 반영". `reason=OperationalError`면 업로드 뒤 시각 기록이 DB 잠금에 걸렸을 수 있으니 버킷에 객체가 있는지 보고 다시 실행 |
 | DB 손상 | `sudo -u spt-app sqlite3 /var/lib/spt/app.db 'PRAGMA integrity_check'` | "복구" |
 
 `/api/health/backup`은 VM이 업로드에 성공했다는 것만 알려 준다. 가끔 `gcloud storage ls gs://BUCKET`으로 최근 객체가 있는지 본다.
