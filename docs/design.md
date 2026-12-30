@@ -203,6 +203,7 @@ docs/
 | `PATCH /api/items/{id}` | 읽음 상태 |
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
 
+- `DELETE /api/me`(`{"confirm"}`)는 확인 문구가 `delete my account` 또는 `계정 삭제`일 때만 3절의 대상을 한 트랜잭션으로 지우고 세션 쿠키를 지운다. 앞뒤 공백, 영문 대소문자, 한글 조합 방식(NFC)은 가리지 않으며, 화면 언어가 계정의 `locale`과 다를 수 있어 두 문구를 모두 받는다. 오류: `400 invalid_request`(본문 없음), `400 confirmation_mismatch`. 삭제와 겹쳐 이미 시작한 Discord 전송 한 건은 도착할 수 있다.
 - `GET /api/me`는 `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
 - `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.

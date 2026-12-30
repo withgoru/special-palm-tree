@@ -35,7 +35,7 @@
 	"privacy_processors_term": "External processors",
 	"privacy_processors": "Google Cloud, Cloudflare Turnstile, Resend and Discord. The server is in the United States.",
 	"privacy_deletion_term": "How to delete",
-	"privacy_deletion": "Delete your account under Settings. This removes your data.",
+	"privacy_deletion": "Delete your account under Settings. This removes your data. Your internal account number and the time of deletion are kept so that a restored backup does not bring the account back, and are cleared after at most 60 days.",
 	"start_body": "No posts yet. Start here; you can skip either step.",
 	"start_discord": "Connect Discord",
 	"start_discord_why": "Connect first and recent posts arrive in Discord when you add a feed.",
@@ -145,5 +145,14 @@
 	"save_error_already": "You have already saved this.",
 	"save_error_limit": "You can save up to 500. Delete or unsave some first.",
 	"save_error_rate": "You can save up to 30 URLs an hour. Try again later.",
-	"save_error_busy": "Another address is still being saved. Try again in a moment."
+	"save_error_busy": "Another address is still being saved. Try again in a moment.",
+	"account_heading": "Account",
+	"logout": "Log out",
+	"logout_all": "Log out of all devices",
+	"account_delete": "Delete account",
+	"account_delete_title": "Delete your account?",
+	"account_delete_body": "Your email address, feed subscriptions, saved posts and URLs, read states, Discord webhook and pending messages, sign-ins and invite are deleted. Feeds nobody else subscribes to are removed with their posts. This cannot be undone, and signing up again needs a new invite.",
+	"account_delete_remains": "Hashed login code records are cleared by a daily cleanup once they are 24 hours old. Your internal account number and the time of deletion are kept so that a restored backup can delete the account again, and are cleared after at most 60 days. Backups hold your data for up to 30 days. Messages already in Discord stay there.",
+	"delete_phrase": "delete my account",
+	"delete_phrase_label": "Type “{phrase}” to confirm"
 }
