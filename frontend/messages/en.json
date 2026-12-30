@@ -154,5 +154,12 @@
 	"account_delete_body": "Your email address, feed subscriptions, saved posts and URLs, read states, Discord webhook and pending messages, sign-ins and invite are deleted. Feeds nobody else subscribes to are removed with their posts. This cannot be undone, and signing up again needs a new invite.",
 	"account_delete_remains": "Hashed login code records are cleared by a daily cleanup once they are 24 hours old. Your internal account number and the time of deletion are kept so that a restored backup can delete the account again, and are cleared after at most 60 days. Backups hold your data for up to 30 days. Messages already in Discord stay there.",
 	"delete_phrase": "delete my account",
-	"delete_phrase_label": "Type “{phrase}” to confirm"
+	"delete_phrase_label": "Type “{phrase}” to confirm",
+	"analytics_title": "Usage statistics",
+	"consent_body": "May we measure use with Google Analytics? It uses cookies and sends Google the screens you open and the kinds of actions, never addresses or titles. You can change this later in Settings.",
+	"consent_accept": "Accept",
+	"consent_reject": "Reject",
+	"analytics_switch": "Allow usage statistics",
+	"analytics_hint": "This browser only. Turning it off reloads the page.",
+	"privacy_analytics": "Only if you accept: Google (Google Tag Manager and Google Analytics), outside Korea including the United States, processes screen paths, kinds of actions, and device, browser and approximate location information to measure use. It uses cookies (_ga and similar, up to 2 years), and event data is kept for up to 14 months. You can withdraw at any time; deleting your account does not delete data already collected."
 }

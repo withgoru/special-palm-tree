@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { track } from '#lib/analytics.svelte.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -153,6 +154,7 @@
 			addInput?.focus();
 			return;
 		}
+		track('feed_subscribe');
 		put(result.data);
 		address = '';
 		chosen = false;
@@ -208,6 +210,7 @@
 			await refocus(`remove-${feed.id}`);
 			return;
 		}
+		if (result.ok) track('feed_unsubscribe');
 		await drop(feed.id, m.feed_removed());
 	}
 
@@ -245,6 +248,7 @@
 		notice = '';
 		const result = await setNotify(fetch, id, on);
 		if (result.ok) {
+			track('notify_toggle', { state: on ? 'on' : 'off' });
 			put(result.data);
 		} else {
 			if (signedOut(result.error)) return;

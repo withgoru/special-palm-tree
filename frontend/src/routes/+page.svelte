@@ -3,6 +3,7 @@
 	import { Tabs } from 'bits-ui';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { track } from '#lib/analytics.svelte.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -217,6 +218,13 @@
 		rowErrors[item.id] = result.error;
 	}
 
+	function opened(item: Item) {
+		track('item_open', {
+			item_type: item.feed_id === null && item.direct ? 'saved_url' : 'feed'
+		});
+		void change(item, true);
+	}
+
 	function choose(value: string) {
 		if (value === filter) return;
 		filter = value as Filter;
@@ -275,6 +283,7 @@
 			addInput?.focus();
 			return;
 		}
+		track('url_save');
 		address = '';
 		chosen = false;
 		notice = m.url_saved();
@@ -318,6 +327,7 @@
 		if (savedId === null) {
 			const result = await savePost(fetch, item.id);
 			if (result.ok) {
+				track('item_save');
 				item.saved_id = result.data.saved_id;
 				item.direct = result.data.direct;
 				if (list) list.has_saved = true;
@@ -326,6 +336,7 @@
 			// A row of the saved item itself, or a post that was saved from the feed.
 			const result = await (item.feed_id === null ? deleteSaved : unsavePost)(fetch, item.id);
 			if (result.ok || (item.feed_id === null && result.error === 'not_found')) {
+				if (result.ok) track('item_unsave');
 				await forget(savedId);
 			} else failure(item, result.error);
 		}
@@ -359,6 +370,7 @@
 			failure(item, result.error);
 			return;
 		}
+		if (result.ok) track('item_unsave');
 		notice = m.item_deleted();
 		await forget(savedId);
 	}
@@ -514,7 +526,7 @@
 						{item}
 						{now}
 						error={rowErrors[item.id]}
-						onopen={() => change(item, true)}
+						onopen={() => opened(item)}
 						ontoggle={() => change(item, !item.read)}
 						onsave={() => bookmark(item)}
 						ondelete={(opener) => askDelete(item, opener)}
