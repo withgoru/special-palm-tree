@@ -177,6 +177,8 @@
 			</p>
 		{:else if webhook.webhook_status === 'invalid'}
 			<p class="text-warning mt-1">{m.webhook_broken_help()}</p>
+		{:else if webhook.webhook_status === 'unreadable'}
+			<p class="text-warning mt-1">{m.webhook_unreadable_help()}</p>
 		{/if}
 
 		{#if formOpen}

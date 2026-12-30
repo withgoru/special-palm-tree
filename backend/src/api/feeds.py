@@ -10,7 +10,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Path
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from adapters.db import connect
 from adapters.feed_store import (
@@ -19,6 +19,7 @@ from adapters.feed_store import (
     feed_exists,
     reserve,
     resume,
+    set_notify,
     subscriptions,
     unsubscribe,
 )
@@ -46,6 +47,10 @@ _STATUS = {
 
 class NewFeed(BaseModel):
     url: Annotated[str, Field(min_length=1, max_length=MAX_URL)]
+
+
+class Notify(BaseModel):
+    notify: StrictBool
 
 
 def _refused(error: Refused) -> ApiError:
@@ -95,6 +100,16 @@ async def add_feed(body: NewFeed, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
     except Refused as error:
         raise _refused(error) from error
     return asdict(added)
+
+
+@router.patch("/{feed_id}")
+def patch_feed(
+    feed_id: FeedId, body: Notify, user: CurrentUser, con: Db
+) -> dict[str, Any]:
+    feed = set_notify(con, user.id, feed_id, body.notify)
+    if feed is None:
+        raise ApiError(404, "not_found")
+    return asdict(feed)
 
 
 @router.delete("/{feed_id}")

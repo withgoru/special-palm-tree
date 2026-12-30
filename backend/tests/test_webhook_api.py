@@ -252,7 +252,8 @@ def test_without_the_key_nothing_is_saved_or_shown(hooks: Hooks) -> None:
     response = put(client)
     assert (response.status_code, response.json()) == (503, {"error": "unavailable"})
     assert hooks.sent == []
-    assert client.get("/api/me").json()["webhook_last4"] is None
+    me = client.get("/api/me").json()
+    assert (me["webhook_status"], me["webhook_last4"]) == ("unreadable", None)
     assert hooks.row() == (value, "ok")
     assert client.delete("/api/me/webhook").status_code == 200
 

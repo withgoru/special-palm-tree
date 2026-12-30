@@ -349,3 +349,22 @@ def test_resume_once_a_day(world: World) -> None:
     assert code_of(resume()) == (429, "resume_limited")
     world.time += 24 * 60 * 60
     assert resume().status_code == 200
+
+
+def test_notify_switch_is_the_users_own(tmp_path: Path) -> None:
+    world = World(tmp_path / "app.db")
+    first, second = world.client(1), world.client(2)
+    feed_id = first.post("/api/feeds", json={"url": FEED}).json()["id"]
+    path = f"/api/feeds/{feed_id}"
+
+    assert second.patch(path, json={"notify": False}).status_code == 404
+    response = first.patch(path, json={"notify": False})
+    assert (response.status_code, response.json()["notify"]) == (200, False)
+    assert first.get("/api/feeds").json()["feeds"][0]["notify"] is False
+    assert first.patch(path, json={"notify": True}).json()["notify"] is True
+    for body in ({"notify": 1}, {"notify": "false"}, {}):
+        assert first.patch(path, json=body).status_code == 400
+    other = first.patch(
+        path, json={"notify": False}, headers={"Origin": "https://evil.test"}
+    )
+    assert other.status_code == 403

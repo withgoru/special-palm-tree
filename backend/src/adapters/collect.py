@@ -66,10 +66,15 @@ async def _collect(
 
 
 async def collect_due(
-    database_path: Path, fetch: ConditionalFetch, now: Callable[[], int]
+    database_path: Path,
+    fetch: ConditionalFetch,
+    now: Callable[[], int],
+    started: int | None = None,
 ) -> str:
+    """started: when the run began, if it did other work first."""
     codes: list[str] = []
-    started = now()
+    if started is None:
+        started = now()
     with closing(connect(database_path)) as con:
         give_up_crashed(con, started)
         while len(codes) < FEEDS_PER_RUN and now() - started < START_SECONDS:

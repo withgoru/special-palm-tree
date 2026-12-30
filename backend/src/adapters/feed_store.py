@@ -4,7 +4,9 @@ import sqlite3
 from dataclasses import dataclass
 
 from adapters.db import write
+from adapters.delivery_store import queue_new, queue_recent
 from core.auth import DAY
+from core.delivery import BATCH
 from core.items import Row
 from core.schedule import INTERVAL, MAX_CRASHES, MAX_FAILURES, retry_delay
 from core.subscribe import ADDS_PER_DAY, MAX_FEEDS, MAX_FEEDS_PER_USER
@@ -95,6 +97,7 @@ def _subscribe(
         "INSERT INTO subscriptions (user_id, feed_id, created_at) VALUES (?, ?, ?)",
         (user_id, feed_id, now),
     )
+    queue_recent(con, user_id, feed_id, now)
     added = subscription(con, user_id, feed_id)
     assert added is not None  # noqa: S101
     return added
@@ -162,6 +165,24 @@ def unsubscribe(con: sqlite3.Connection, user_id: int, feed_id: int) -> bool:
             (feed_id, feed_id),
         )
     return True
+
+
+def set_notify(
+    con: sqlite3.Connection, user_id: int, feed_id: int, notify: bool
+) -> Subscription | None:
+    """Off also drops what was waiting. On queues nothing already stored."""
+    with write(con):
+        con.execute(
+            "UPDATE subscriptions SET notify = ? WHERE user_id = ? AND feed_id = ?",
+            (notify, user_id, feed_id),
+        )
+        if not notify:
+            con.execute(
+                "DELETE FROM deliveries WHERE user_id = ? AND status = 'pending' "
+                "AND item_id IN (SELECT id FROM items WHERE feed_id = ?)",
+                (user_id, feed_id),
+            )
+        return subscription(con, user_id, feed_id)
 
 
 def resume(
@@ -257,6 +278,7 @@ def save_items(
     with write(con):
         if not _succeed(con, claim, title, etag, last_modified, now):
             return
+        (before,) = con.execute("SELECT coalesce(max(id), 0) FROM items").fetchone()
         con.executemany(
             "INSERT INTO items (feed_id, dedupe_key, url, title, summary, "
             "published_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
@@ -274,6 +296,9 @@ def save_items(
                 for row in rows
             ],
         )
+        # In this transaction: an item is never stored without its deliveries.
+        limit = BATCH if claim.initialized_at is None else None
+        queue_new(con, claim.id, before, now, limit)
 
 
 def save_not_modified(

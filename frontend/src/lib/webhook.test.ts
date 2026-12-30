@@ -55,3 +55,12 @@ describe('webhook calls', () => {
 		expect(await getSession(fetcher)).toEqual({ state: 'in', locale: 'en', disconnected: true });
 	});
 });
+
+describe('an unreadable webhook', () => {
+	it('is told apart from a refused one', async () => {
+		const fetcher = answer(200, { locale: 'en', webhook_status: 'unreadable' });
+
+		expect(await getSession(fetcher)).toEqual({ state: 'in', locale: 'en', unreadable: true });
+		expect(await getWebhook(fetcher)).toMatchObject({ ok: true });
+	});
+});

@@ -60,6 +60,14 @@ export function resumeFeed(fetcher: Fetch, id: number) {
 	return call<Feed>(fetcher, `/api/feeds/${id}/resume`, isFeed, { method: 'POST' });
 }
 
+export function setNotify(fetcher: Fetch, id: number, notify: boolean) {
+	return call<Feed>(fetcher, `/api/feeds/${id}`, isFeed, {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ notify })
+	});
+}
+
 const problems: Record<string, () => string> = {
 	// The API answers invalid_request for an address that is empty or too long.
 	invalid_request: m.feed_error_address,
