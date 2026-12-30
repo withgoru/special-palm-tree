@@ -18,9 +18,16 @@
 	] as const;
 
 	const signedOut = $derived(page.url.pathname === resolve('/login'));
+	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
 
 	document.documentElement.lang = getLocale();
 </script>
+
+<svelte:head>
+	{#if data.unreachable}
+		<title>{screen?.()} · special-palm-tree</title>
+	{/if}
+</svelte:head>
 
 <a
 	href="#main"
@@ -73,7 +80,9 @@
 		class="mx-auto w-full max-w-[45rem] flex-1 pt-4 pr-[max(1.25rem,env(safe-area-inset-right,0px))] pb-6 pl-[max(1.25rem,env(safe-area-inset-left,0px))]"
 	>
 		{#if data.unreachable}
-			<p role="alert">{m.error_failed()}</p>
+			<!-- No page is rendered, so its title and heading are given here. -->
+			<h1>{screen?.()}</h1>
+			<p class="mt-4" role="alert">{m.error_failed()}</p>
 			<Button class="mt-4" onclick={() => invalidateAll()}>{m.retry()}</Button>
 		{:else}
 			{@render children()}
