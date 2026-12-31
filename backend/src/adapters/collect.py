@@ -12,6 +12,7 @@ from adapters.feed_store import (
     Claim,
     claim_due,
     give_up_crashed,
+    has_items,
     known_keys,
     record_collected,
     save_failure,
@@ -52,16 +53,19 @@ async def _collect(
         return "ok"
     feed = await asyncio.to_thread(read_feed, page.body)
     items = feed.items
+    renewed = False
     if claim.initialized_at is not None:
         keys = {dedupe_key(item) for item in items}
         known = known_keys(con, claim.id, list(keys))
+        # A feed that never held a post has nothing to be told apart from.
+        renewed = bool(keys) and not known and has_items(con, claim.id)
         items = [item for item in items if dedupe_key(item) not in known]
         if is_flood(len(keys - known), stored_today(con, claim, now())):
             stop(con, claim.id)
             return "stopped"
     rows = await asyncio.to_thread(first_rows, items, page.url)
     title = clean_title(feed.title)
-    save_items(con, claim, title, rows, page.etag, page.last_modified, now())
+    save_items(con, claim, title, rows, page.etag, page.last_modified, now(), renewed)
     return "ok"
 
 

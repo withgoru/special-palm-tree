@@ -83,6 +83,7 @@ docs/
 
 - 시각은 모두 unix 초(UTC) 정수다. 실제 제약과 인덱스는 `backend/migrations/`가 기준이다. 계정, 피드, 글의 ID는 다시 쓰지 않는다(`AUTOINCREMENT`).
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
+- 블로그 주소를 옮기면 `guid`가 함께 바뀌어 지난 글이 모두 새 글이 된다(issue #86). 그래서 새 글이라도 발행일이 7일보다 오래되면 목록에만 넣고 보내지 않는다. 받은 글 중 이미 아는 것이 하나도 없으면 구독 직후처럼 최근 5개까지만 보낸다.
 - 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.

@@ -43,11 +43,12 @@ def queue_new(
     after_id: int,
     now: int,
     limit: int | None = None,
+    since: int | None = None,
 ) -> None:
     """Queue the feed's items above `after_id` for who wants them.
 
     Call inside the transaction that stored them. limit keeps the most recent, which
-    a first collection stores last.
+    a first collection stores last. since leaves out items dated before it.
     """
     con.execute(
         "INSERT INTO deliveries (user_id, item_id, next_attempt_at) "  # noqa: S608
@@ -55,11 +56,20 @@ def queue_new(
         "JOIN users ON users.id = subscriptions.user_id "
         "CROSS JOIN (SELECT id FROM items "
         f"WHERE feed_id = ? AND id > ? AND {_CONTENT} "
+        "AND (? IS NULL OR published_at IS NULL OR published_at >= ?) "
         "ORDER BY id DESC LIMIT ?) AS recent "
         "WHERE subscriptions.feed_id = ? AND subscriptions.notify = 1 "
         "AND users.webhook_status = 'ok' "
         "ON CONFLICT (user_id, item_id) DO NOTHING",
-        (now, feed_id, after_id, -1 if limit is None else limit, feed_id),
+        (
+            now,
+            feed_id,
+            after_id,
+            since,
+            since,
+            -1 if limit is None else limit,
+            feed_id,
+        ),
     )
 
 
