@@ -81,6 +81,8 @@
 		articles = article = undefined;
 		failed = false;
 		asked = undefined;
+		// "Deleted" stays on the list it was said on, not under the next article's title.
+		if (id !== null) notice = '';
 		void read(account, id);
 	});
 
