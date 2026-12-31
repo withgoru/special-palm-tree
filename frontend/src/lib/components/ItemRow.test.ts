@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import ItemRow from './ItemRow.svelte';
@@ -16,7 +17,7 @@ const item: Item = {
 	direct: false
 };
 
-function row(values: Partial<Item> = {}) {
+function row(values: Partial<Item> = {}, props: Partial<ComponentProps<typeof ItemRow>> = {}) {
 	const nothing = () => {};
 	return render(ItemRow, {
 		props: {
@@ -25,7 +26,8 @@ function row(values: Partial<Item> = {}) {
 			onopen: nothing,
 			ontoggle: nothing,
 			onsave: nothing,
-			ondelete: nothing
+			ondelete: nothing,
+			...props
 		}
 	}).body;
 }
@@ -46,5 +48,23 @@ describe('ItemRow summary', () => {
 
 		expect(body).not.toContain('aria-expanded=');
 		expect(body).not.toContain('summary-1');
+	});
+});
+
+describe('ItemRow Reader', () => {
+	const reader = { kept: false, keeping: false, done: false };
+
+	it('offers to keep the post, and says when it is kept', () => {
+		expect(row({}, { reader })).toContain('aria-label="Keep in Reader: A post"');
+		expect(row({}, { reader: { ...reader, kept: true } })).toContain('aria-label="Kept: A post"');
+		expect(row()).not.toContain('Reader');
+	});
+
+	it('gives the reason and the original when the site refuses', () => {
+		const body = row({}, { reader: { ...reader, error: 'http_403' } });
+
+		expect(body).toContain('This site does not allow keeping it.');
+		expect(body).toContain('Read the original');
+		expect(body).not.toContain('403');
 	});
 });

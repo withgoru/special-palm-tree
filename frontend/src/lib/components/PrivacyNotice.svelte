@@ -7,6 +7,7 @@
 		{ term: m.privacy_purpose_term, text: m.privacy_purpose },
 		{ term: m.privacy_retention_term, text: m.privacy_retention },
 		{ term: m.privacy_processors_term, text: m.privacy_processors },
+		{ term: m.privacy_reader_term, text: m.privacy_reader },
 		{ term: m.privacy_deletion_term, text: m.privacy_deletion },
 		...(consent.enabled ? [{ term: m.analytics_title, text: m.privacy_analytics }] : [])
 	]);

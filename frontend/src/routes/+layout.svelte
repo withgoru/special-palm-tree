@@ -19,6 +19,7 @@
 	const links = [
 		{ route: '/posts', label: m.nav_items },
 		{ route: '/feeds', label: m.nav_feeds },
+		{ route: '/reader', label: m.nav_reader },
 		{ route: '/settings', label: m.nav_settings }
 	] as const;
 
@@ -26,8 +27,7 @@
 	const bare = $derived(
 		page.url.pathname === resolve('/') || page.url.pathname === resolve('/login')
 	);
-	const titles = [...links, { route: '/reader', label: m.nav_reader }] as const;
-	const screen = $derived(titles.find(({ route }) => page.url.pathname === resolve(route))?.label);
+	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
 	let noticeClosed = $state(false);
 
 	function closeNotice() {

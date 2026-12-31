@@ -7,16 +7,44 @@ import {
 	EXPIRY_MS,
 	expiryNotice,
 	forgetAccount,
+	getArticle,
+	keptArticles,
 	listArticles,
+	MAX_ARTICLES,
+	removeArticles,
 	saveArticle,
 	soon,
 	sync,
-	wipe
+	watch,
+	wipe,
+	type Change
 } from './store.js';
 
 const NOW = 1_000 * EXPIRY_MS;
 const article = { title: 'Title', source: 'Feed', blocks: [{ kind: 'p' as const, text: 'Body' }] };
-const save = (account: string, url: string, now = NOW) => saveArticle(account, url, article, now);
+/** The stored current account, without what sync does to the others. */
+async function setCurrent(account: string | undefined) {
+	await forgetAccount(); // Creates the database.
+	localStorage.removeItem('reader-account');
+	if (account === undefined) return;
+	const db = await new Promise<IDBDatabase>((resolve) => {
+		const request = indexedDB.open('spt-reader');
+		request.onsuccess = () => resolve(request.result);
+	});
+	await new Promise((resolve) => {
+		const tx = db.transaction('meta', 'readwrite');
+		tx.objectStore('meta').put(account, 'account');
+		tx.oncomplete = resolve;
+	});
+	db.close();
+}
+/** Saves as if account were signed in, and puts the current account back. */
+async function save(account: string, url: string, now = NOW) {
+	const before = await currentAccount();
+	await setCurrent(account);
+	await saveArticle(account, url, article, now);
+	await setCurrent(before);
+}
 const urls = async (account: string) => (await listArticles(account)).map(({ url }) => url);
 
 beforeEach(() => {
@@ -145,6 +173,94 @@ describe('forgetAccount', () => {
 
 		expect(await currentAccount()).toBeUndefined();
 		expect(await urls('a')).toHaveLength(1);
+	});
+});
+
+describe('saveArticle', () => {
+	it('keeps nothing for an account that is no longer the current one', async () => {
+		await sync('a', NOW);
+		await wipe();
+
+		// An old tab, after log out.
+		expect(await saveArticle('a', 'https://one.test', article)).toEqual({
+			ok: false,
+			error: 'signed_out'
+		});
+		await sync('b', NOW);
+		expect((await saveArticle('a', 'https://one.test', article)).ok).toBe(false);
+		expect(await urls('a')).toEqual([]);
+	});
+
+	it('refuses the one over the limit, but keeps an old one again', async () => {
+		await sync('a', NOW);
+		for (let n = 0; n < MAX_ARTICLES; n++) await save('a', `https://${n}.test`);
+
+		expect(await saveArticle('a', 'https://more.test', article)).toEqual({
+			ok: false,
+			error: 'full'
+		});
+		expect((await saveArticle('a', 'https://0.test', article)).ok).toBe(true);
+		expect(await urls('a')).toHaveLength(MAX_ARTICLES);
+	});
+});
+
+describe('one article', () => {
+	it('is found by its id for its account only, and removed alone or with all', async () => {
+		await sync('a', NOW);
+		await save('a', 'https://one.test');
+		await save('a', 'https://two.test');
+		await save('b', 'https://one.test');
+		const kept = await keptArticles('a');
+		const id = kept.get('https://one.test')!;
+
+		expect([...kept.keys()].sort()).toEqual(['https://one.test', 'https://two.test']);
+		expect(await getArticle('a', id)).toMatchObject({ url: 'https://one.test' });
+		expect(await getArticle('b', id)).toBeUndefined();
+
+		await removeArticles('a', 'https://one.test');
+		expect(await urls('a')).toEqual(['https://two.test']);
+		await removeArticles('a');
+		expect(await urls('a')).toEqual([]);
+		expect(await urls('b')).toHaveLength(1);
+	});
+});
+
+describe('a change of account whose write fails', () => {
+	it('shows nothing of the account before, also without an answer later', async () => {
+		await sync('a', NOW);
+		await save('a', 'https://one.test');
+		const original = IDBObjectStore.prototype.put;
+		// As when the disk is full: the transaction is aborted and nothing of it is kept.
+		const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+			this: IDBObjectStore,
+			value,
+			key
+		) {
+			const request = original.call(this, value, key);
+			this.transaction.abort();
+			return request;
+		});
+
+		const failed = await sync('b', NOW).then(
+			() => false,
+			() => true
+		);
+		put.mockRestore();
+
+		expect(failed).toBe(true);
+		expect(await currentAccount()).toBeUndefined();
+		expect((await saveArticle('a', 'https://two.test', article)).ok).toBe(false);
+	});
+});
+
+describe('watch', () => {
+	it('tells other tabs of a log out', async () => {
+		const changes: Change[] = [];
+		const stop = watch((change) => changes.push(change));
+
+		await wipe();
+		await vi.waitFor(() => expect(changes).toContainEqual({ account: null }));
+		stop();
 	});
 });
 

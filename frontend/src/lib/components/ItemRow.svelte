@@ -2,7 +2,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { problemText, timeText } from '#lib/feeds.js';
-	import { type Item, webUrl } from '#lib/items.js';
+	import { keepProblem } from '#lib/reader/keep.js';
+	import { type Item, saveProblem, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import CheckCircle from '~icons/iconoir/check-circle';
@@ -20,7 +21,9 @@
 		onopen,
 		ontoggle,
 		onsave,
-		ondelete
+		ondelete,
+		reader,
+		onkeep
 	}: {
 		item: Item;
 		now: number;
@@ -30,6 +33,18 @@
 		ontoggle: () => void;
 		onsave: () => void;
 		ondelete: (opener: HTMLElement) => void;
+		/** Of this post's address. Undefined: nothing can be kept, no account is known. */
+		reader?: {
+			kept: boolean;
+			keeping: boolean;
+			/** Why it was not kept. */
+			error?: string;
+			/** Kept, but not saved on the server: why. */
+			unsaved?: string;
+			/** Kept just now. */
+			done: boolean;
+		};
+		onkeep?: () => void;
 	} = $props();
 
 	// Below 40em only: from there on the summary is always shown.
@@ -84,24 +99,43 @@
 				{#if !item.read}<span class="sr-only">{m.item_unread()}. </span>{/if}
 				<bdi>{source}</bdi> · {timeText(item.time, now, getLocale())}
 			</p>
-			{#if item.summary}
-				<!-- Above the link's area. The negative margin keeps the line low and the target large. -->
-				<Button
-					variant="ghost"
-					class="text-muted-foreground wide:hidden relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-muted-foreground dark:hover:bg-transparent"
-					aria-label={m.item_summary_of({ title })}
-					aria-expanded={expanded}
-					aria-controls="summary-{item.id}"
-					onclick={() => (expanded = !expanded)}
-				>
-					{m.item_summary()}
-					{#if expanded}
-						<NavArrowUp aria-hidden="true" />
-					{:else}
-						<NavArrowDown aria-hidden="true" />
-					{/if}
-				</Button>
-			{/if}
+			<!-- Together, so that they do not wrap one below the other: their targets would overlap. -->
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-5">
+				{#if item.summary}
+					<!-- Above the link's area. The negative margin keeps the line low and the target large. -->
+					<Button
+						variant="ghost"
+						class="text-muted-foreground wide:hidden relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-muted-foreground dark:hover:bg-transparent"
+						aria-label={m.item_summary_of({ title })}
+						aria-expanded={expanded}
+						aria-controls="summary-{item.id}"
+						onclick={() => (expanded = !expanded)}
+					>
+						{m.item_summary()}
+						{#if expanded}
+							<NavArrowUp aria-hidden="true" />
+						{:else}
+							<NavArrowDown aria-hidden="true" />
+						{/if}
+					</Button>
+				{/if}
+				{#if url && reader}
+					<!-- One button in every state, so that it keeps the focus. -->
+					<Button
+						variant="ghost"
+						class="text-primary relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline dark:hover:bg-transparent"
+						aria-label={reader.keeping
+							? m.reader_keeping_of({ title })
+							: reader.kept
+								? m.reader_kept_of({ title })
+								: m.reader_keep_of({ title })}
+						aria-disabled={reader.keeping}
+						onclick={() => !reader.keeping && onkeep?.()}
+					>
+						{reader.keeping ? m.reader_keeping() : reader.kept ? m.reader_kept() : m.reader_keep()}
+					</Button>
+				{/if}
+			</div>
 		</div>
 		{#if item.summary}
 			<p
@@ -117,6 +151,28 @@
 		<div aria-live="polite">
 			{#if error !== undefined}
 				<p class="text-destructive text-sm">{problemText(error)}</p>
+			{/if}
+			{#if reader?.error !== undefined}
+				<p class="text-destructive text-sm">{keepProblem(reader.error)}</p>
+				<!-- A feed's own address, not a route of this app. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={url}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="text-primary relative z-10 flex min-h-11 w-fit items-center text-sm underline"
+					onclick={onopen}
+				>
+					{m.reader_original()}
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{:else if reader?.unsaved !== undefined}
+				<p class="text-warning text-sm">
+					{m.reader_not_bookmarked()}
+					{saveProblem(reader.unsaved)}
+				</p>
+			{:else if reader?.done}
+				<p class="sr-only">{m.reader_kept_done()}</p>
 			{/if}
 		</div>
 	</div>

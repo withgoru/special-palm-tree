@@ -185,7 +185,7 @@ docs/
 전송 대기는 `notify = 1`인 구독에만 만든다. 꺼진 구독에는 전송 대기를 만들지 않는다(첫 최근 5개 포함). 끄면 그 사용자와 피드의 남은 대기를 지운다. 다시 켜면 그 뒤에 수집한 글부터 보내고 지난 글은 보내지 않는다. 웹 목록에는 영향이 없다.
 
 ### Reader: 페이지 중계와 본문 추출
-설계와 Owner 결정은 issue #61. 본문은 **브라우저에서 추출해 기기에만** 두고(담는 화면은 다음 단계), 서버는 추출도 저장도 하지 않는다. 브라우저가 CORS 때문에 다른 사이트를 직접 읽을 수 없어 서버는 페이지를 중계만 한다.
+설계와 Owner 결정은 issue #61. 본문은 **브라우저에서 추출해 기기에만** 두고, 서버는 추출도 저장도 하지 않는다. 브라우저가 CORS 때문에 다른 사이트를 직접 읽을 수 없어 서버는 페이지를 중계만 한다.
 
 **중계(`POST /api/items/{id}/page`):**
 - 내 저장 항목이나 내가 구독한 피드의 글만 된다. 임의 URL은 받지 않는다. 그 밖과 URL이 비워진 글은 `404`다. 다만 자기 링크를 저장하면 웹 중계로 쓸 수 있어 아래 한도를 둔다.
@@ -198,7 +198,6 @@ docs/
 - charset은 헤더, `<meta>`, UTF-8 순이다. `cp949`, `ms949`, `uhc`, `x-windows-949`, `euc_kr`는 `euc-kr`로 읽고, 모르는 이름은 UTF-8이다.
 - 화면과 분리된 문서(`document.implementation.createHTMLDocument`)를 만든다(`DOMParser`처럼 스크립트를 실행하지 않고 이미지 등을 받지 않는다). 그 뒤 `@mozilla/readability`(Apache-2.0)를 돌리고, 결과를 다시 훑어 `{kind: p|h|li|quote|pre, text}`만 만든다(표는 `p`). 원본 노드는 화면 문서에 붙이지 않고 HTML은 저장하지 않는다. 결과는 20만 자, 2,000블록에서 자른다.
 - 화면이 멈추지 않도록 큰 문서는 거절한다(`too_many_elements`). `DOMParser` 대신 같은 성질(스크립트 실행·로드 없음)의 빈 문서에 원문을 256자씩 써서 브라우저의 파서가 읽게 하고, 도중에 요소 2만 개 초과, 요소 깊이 합 50만 초과, 1.5초 초과면 멈춘다. 속성 1,000개가 넘는 요소와 글자 수×깊이 합이 3,000만을 넘는 문서도 거절하고, 긴 속성값과 제목은 1,000자로 줄인 뒤 Readability를 돌린다.
-- 시험 화면 `/reader-test`는 로그인해야 열리고 메뉴에 없다. 실제 페이지를 확인하는 임시 화면이며(issue #71) Reader 화면을 만들 때 지운다(issue #74).
 
 **기기 저장(`frontend/src/lib/reader/store.ts`, issue #73):**
 - `GET /api/me`의 `account`는 HMAC(`AUTH_SECRET`, 용도 구분 문자열 + 사용자 id + 생성 시각)이다. 백업 복구로 id가 다시 쓰여도 값이 겹치지 않는다. `AUTH_SECRET`이 없으면 `null`이고, 바꾸면 값이 바뀌어 기기 본문이 지워진다.
@@ -206,7 +205,15 @@ docs/
 - 삭제: 로그아웃(모든 기기 포함)과 계정 삭제는 `401`로 끝난 경우까지 전부 지운다. 못 지웠으면 다음에 열 때 다시 지운다. 다른 `account`가 확인되면 나머지 계정의 글을 지운다. 다른 곳에서 끊긴 세션(`401`)은 지우지 않고 보이지 않게만 한다. 로그인에 성공하면 서버가 누구인지 알려주기 전까지 현재 `account`를 비운다.
 - 30일 확인 만료: 앱을 열거나 화면을 옮길 때마다(로그인 화면, `401` 뒤 포함) 가장 최근 `checked_at`이 30일 넘은 계정의 글을 지우고, 닫을 때까지 안내한다. 지금 확인된 계정은 지우지 않고 `checked_at`을 갱신한다(1시간에 한 번까지).
 - 오프라인 진입: `/api/me`는 2.5초까지 기다린다(응답이 없어도 `/reader`가 3초 안에 열리도록). 답이 없거나 실패·`5xx`면, 로그인 표시(`signed-in`)가 있을 때 `/reader`는 열리고 다른 화면은 오류 안내와 Reader 링크를 보여준다. 표시가 없으면 `/reader`도 열지 않는다.
-- `/reader`는 지금 저장한 글의 제목 목록만 보여주며 메뉴에 없다. 읽기와 담기는 issue #74다.
+- `saveArticle`은 저장하는 transaction 안에서 현재 account를 확인한다(로그아웃 전에 열린 탭이 다시 저장하지 못하게). 서버가 새 account를 알려주면 IndexedDB에 쓰기 전에 `localStorage`(`reader-account`)에도 적는다. IndexedDB 쓰기가 실패해도 두 값이 다르면 아무 글도 보이지 않는다.
+- 로그아웃·삭제·account 변경은 `BroadcastChannel`(`spt-reader`)로 알려, 다른 탭에 열린 `/reader`에서도 내용이 사라진다.
+
+**담기와 읽기 화면(issue #74):**
+- 글 목록의 "Reader에 담기"는 중계 → 추출 → 기기 저장 순서이며, 성공하면 저장(북마크)도 한다. 저장 500개가 차서 북마크가 실패해도 담은 글은 남고 그 사실을 알린다. 서버가 사용자당 1건만 받으므로 화면도 한 번에 하나만 담는다.
+- account당 200개까지다. 차면 가져오기 전에 거절하고(저장 transaction에서도 확인) 자동으로 지우지 않는다. 담은 뒤 `navigator.storage.persist()`를 부른다(거절될 수 있다).
+- 사이트가 `401`·`403`·`451`로 답하면 "담기를 막고 있다"고 알리고 원문 링크를 준다. 차단을 우회하지 않는다. 오류 코드는 보여주지 않는다.
+- `/reader`는 목록(개수와 대략의 크기, 개별·전체 삭제), `/reader?item=<기기 내부 id>`는 글 하나다. 주소와 문서 제목(`<title>`)에는 글의 주소나 제목을 넣지 않는다(사용 통계가 읽는다). 본문은 텍스트로만 그린다(`{@html}` 금지).
+- 복사 억제: 본문 블록은 `user-select: none`이고 `copy`·`cut`·`contextmenu`·끌기를 막으며 인쇄하지 않는다. 화면 낭독기, 키보드, 원문 링크는 막지 않는다. 개발자 도구 등으로 우회할 수 있는 억제 수단일 뿐이다. 내보내기·공유 기능은 두지 않는다.
 
 ## 5. API
 
@@ -282,7 +289,7 @@ docs/
 - 세션 쿠키는 `__Host-` 접두사에 `HttpOnly`, `Secure`, `SameSite=Lax`다. 토큰은 32바이트 난수이고 DB에는 해시만 저장한다.
 - 다른 사용자가 있으므로 메일 주소는 개인정보다. 로그에 남기지 않고(Caddy 오류 로그의 접속 IP는 예외이며, 서버 로그는 30일 안에 지운다), 로그인 화면에 수집 항목, 이용 목적, 보관 기간, 외부 처리자, 계정 삭제 방법을 적는다([user-flow.md](user-flow.md) 2절).
 - **사용 통계(Google Tag Manager, GA4, issue #59):** 컨테이너 ID는 `GTM_ID` 설정으로 받아 `GET /api/config`로 알려준다. ID가 없으면 배너도 Google 요청도 없다. 동의하기 전과 거부한 뒤에는 GTM을 로드하지 않고, 그때의 이벤트는 버린다(쌓아 두지 않는다). 선택은 브라우저(`localStorage`)에만 두고 설정과 로그인 화면에서 바꾼다. 철회하면 `_ga` 계열 쿠키를 지우고 화면을 다시 불러온다. inline snippet과 noscript iframe은 쓰지 않고, CSP에는 `unsafe-inline`·`unsafe-eval`을 넣지 않는다.
-  - `dataLayer`에는 동작이 **성공한 뒤** 아래만 넣는다(`frontend/src/lib/analytics.svelte.ts`). `page_view`(`page_location`은 출처+경로), `login`, `feed_subscribe`, `feed_unsubscribe`, `item_open`(`item_type`: `feed`/`saved_url`), `item_save`, `item_unsave`, `url_save`, `notify_toggle`(`state`: `on`/`off`), `webhook_save`, `webhook_remove`. 매번 `item_type`, `state`를 비운다(그 밖에는 GTM이 쓰는 `gtm.start`뿐). 동의한 순간의 화면은 `page_view` 하나를 보낸다. 메일 주소, 주소, 제목, 피드 이름, webhook, 쿼리는 넣지 않는다.
+  - `dataLayer`에는 동작이 **성공한 뒤** 아래만 넣는다(`frontend/src/lib/analytics.svelte.ts`). `page_view`(`page_location`은 출처+경로), `login`, `feed_subscribe`, `feed_unsubscribe`, `item_open`(`item_type`: `feed`/`saved_url`), `item_save`, `item_unsave`, `url_save`, `notify_toggle`(`state`: `on`/`off`), `webhook_save`, `webhook_remove`, `reader_save`, `reader_open`. 매번 `item_type`, `state`를 비운다(그 밖에는 GTM이 쓰는 `gtm.start`뿐). 동의한 순간의 화면은 `page_view` 하나를 보낸다. 메일 주소, 주소, 제목, 피드 이름, webhook, 쿼리는 넣지 않는다.
   - GTM·GA4가 스스로 모으는 것은 코드로 막을 수 없으므로 컨테이너와 속성 설정으로 끈다([operations.md](operations.md) "사용 통계").
 - 코드는 안전한 난수로 만들고, 서버 secret을 쓴 HMAC만 저장한다. 시도 횟수는 확인 전에 DB에서 원자적으로 올리고, `used_at`은 조건부 `UPDATE`로 기록한다. IP는 Caddy가 넘긴 접속 주소를 HMAC해서 저장한다. uvicorn은 `127.0.0.1`의 프록시 헤더만 믿고, Caddy는 클라이언트가 보낸 `X-Forwarded-For`를 버린다.
 - Resend API 키, HMAC secret, webhook 암호화 키, Turnstile secret은 VM의 secret 파일(root 소유, 서비스 계정만 읽기)에만 둔다.
