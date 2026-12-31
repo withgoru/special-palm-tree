@@ -8,7 +8,7 @@ from adapters.delivery_store import queue_new, queue_recent
 from core.auth import DAY
 from core.delivery import BATCH
 from core.items import Row
-from core.schedule import INTERVAL, MAX_CRASHES, MAX_FAILURES, retry_delay
+from core.schedule import INTERVAL, MAX_CRASHES, MAX_FAILURES, MAX_SENT_AGE, retry_delay
 from core.subscribe import ADDS_PER_DAY, MAX_FEEDS, MAX_FEEDS_PER_USER
 
 RATE_KIND = "feed_add"
@@ -277,8 +277,12 @@ def save_items(
     etag: str | None,
     last_modified: str | None,
     now: int,
+    renewed: bool = False,
 ) -> None:
-    """Store a successful collection. Items already stored are left as they are."""
+    """Store a successful collection. Items already stored are left as they are.
+
+    renewed: the feed holds nothing that was seen before, as after an address change.
+    """
     with write(con):
         if not _succeed(con, claim, title, etag, last_modified, now):
             return
@@ -301,8 +305,10 @@ def save_items(
             ],
         )
         # In this transaction: an item is never stored without its deliveries.
-        limit = BATCH if claim.initialized_at is None else None
-        queue_new(con, claim.id, before, now, limit)
+        first = claim.initialized_at is None
+        limit = BATCH if first or renewed else None
+        since = None if first else now - MAX_SENT_AGE
+        queue_new(con, claim.id, before, now, limit, since)
 
 
 def save_not_modified(
@@ -321,6 +327,11 @@ def save_not_modified(
         last_modified or claim.last_modified,
         now,
     )
+
+
+def has_items(con: sqlite3.Connection, feed_id: int) -> bool:
+    row = con.execute("SELECT 1 FROM items WHERE feed_id = ? LIMIT 1", (feed_id,))
+    return row.fetchone() is not None
 
 
 def known_keys(con: sqlite3.Connection, feed_id: int, keys: list[str]) -> set[str]:

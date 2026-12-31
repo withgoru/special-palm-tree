@@ -12,6 +12,8 @@ MAX_FAILURES = 10
 # More new items than these stop the feed.
 MAX_NEW_AT_ONCE = 50
 MAX_NEW_PER_DAY = 200
+# A post dated longer ago than this is listed but not sent (issue #86).
+MAX_SENT_AGE = 7 * DAY
 
 
 def retry_delay(failures: int) -> int:

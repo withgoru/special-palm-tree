@@ -1,6 +1,7 @@
 import asyncio
 import fcntl
 from contextlib import closing
+from email.utils import formatdate
 from pathlib import Path
 
 import httpcore
@@ -9,11 +10,18 @@ import pytest
 from adapters.collect import FEEDS_PER_RUN, START_SECONDS, collect_due
 from adapters.config import Settings
 from adapters.db import connect, migrate
+from adapters.delivery_store import BATCH
 from adapters.feed_store import COLLECTED_AT
 from core.auth import DAY
 from core.feed import FeedError
 from core.fetch import Page
-from core.schedule import INTERVAL, MAX_CRASHES, MAX_FAILURES, retry_delay
+from core.schedule import (
+    INTERVAL,
+    MAX_CRASHES,
+    MAX_FAILURES,
+    MAX_SENT_AGE,
+    retry_delay,
+)
 from job import run
 
 NOW = 1_000_000
@@ -280,3 +288,63 @@ def test_records_the_run_and_starts_nothing_late(tmp_path: Path) -> None:
     assert sql(path, "SELECT key, value FROM app_state") == [
         (COLLECTED_AT, str(clock[0]))
     ]
+
+
+def subscribed(tmp_path: Path) -> Path:
+    """A collected feed with a subscriber who gets its posts."""
+    path = collected(tmp_path, "old")
+    sql(
+        path,
+        "INSERT INTO users (id, email, created_at, webhook_status) "
+        "VALUES (1, 'a@example.com', 0, 'ok')",
+    )
+    sql(
+        path,
+        "INSERT INTO subscriptions (user_id, feed_id, notify, created_at) "
+        "SELECT 1, id, 1, 0 FROM feeds",
+    )
+    return path
+
+
+def queued(path: Path) -> list[str]:
+    rows = sql(
+        path,
+        "SELECT items.title FROM deliveries JOIN items ON items.id = item_id "
+        "ORDER BY items.title",
+    )
+    return [str(title) for (title,) in rows]
+
+
+def test_a_feed_with_nothing_known_sends_only_a_few(tmp_path: Path) -> None:
+    path = subscribed(tmp_path)
+
+    collect(path, rss(*range(10, 30)), NOW + INTERVAL)
+
+    assert len(queued(path)) == BATCH
+    assert sql(path, "SELECT count(*) FROM items") == [(21,)]
+
+
+def test_new_posts_beside_known_ones_are_all_sent(tmp_path: Path) -> None:
+    path = subscribed(tmp_path)
+
+    collect(path, rss(*range(10, 30), "old"), NOW + INTERVAL)
+
+    assert len(queued(path)) == 20
+
+
+def test_an_old_date_is_listed_but_not_sent(tmp_path: Path) -> None:
+    path = subscribed(tmp_path)
+    now = 100 * DAY
+
+    def item(guid: str, date: str) -> str:
+        return f"<item><guid>{guid}</guid><title>{guid}</title>{date}</item>"
+
+    stale = f"<pubDate>{formatdate(now - MAX_SENT_AGE - 1, usegmt=True)}</pubDate>"
+    edge = f"<pubDate>{formatdate(now - MAX_SENT_AGE, usegmt=True)}</pubDate>"
+    items = item("old", "") + item("stale", stale) + item("edge", edge)
+    data = f"<rss><channel>{items}{item('undated', '')}</channel></rss>"
+
+    collect(path, data.encode(), now)
+
+    assert queued(path) == ["edge", "undated"]
+    assert sql(path, "SELECT count(*) FROM items") == [(4,)]
