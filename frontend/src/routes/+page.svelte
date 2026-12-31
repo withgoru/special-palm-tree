@@ -9,6 +9,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	const features = [
+		{ title: m.feature_reader_title, text: m.feature_reader },
 		{ title: m.feature_feed_title, text: m.feature_feed },
 		{ title: m.feature_discord_title, text: m.feature_discord },
 		{ title: m.feature_save_title, text: m.feature_save },
@@ -41,7 +42,7 @@
 		<h2 id="features-title" class="font-heading font-semibold">{m.features_title()}</h2>
 		<ul class="mt-3 grid gap-3 sm:grid-cols-2">
 			{#each features as { title, text } (title)}
-				<li class="bg-card border-border rounded-lg border p-4">
+				<li class="bg-card border-border rounded-lg border p-4 sm:first:col-span-2">
 					<h3 class="font-semibold">{title()}</h3>
 					<p class="text-muted-foreground mt-1 text-sm">{text()}</p>
 				</li>
