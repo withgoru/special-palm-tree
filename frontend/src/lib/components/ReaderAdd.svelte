@@ -10,6 +10,7 @@
 	import { track } from '#lib/analytics.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { takeFocus } from '#lib/focus.js';
 	import { alreadySaved, saveProblem, saveUrl, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { keep, keepProblem } from '#lib/reader/keep.js';
@@ -17,11 +18,14 @@
 
 	let {
 		account,
-		offline
+		offline,
+		onretry
 	}: {
 		/** Of this device's articles. Undefined: none is known, nothing can be kept. */
 		account?: string;
 		offline: boolean;
+		/** Asks the server again. Only when the device has a network but the server gave no answer. */
+		onretry?: () => Promise<unknown>;
 	} = $props();
 
 	interface Link {
@@ -43,6 +47,19 @@
 	let keeping = $state<number>();
 	let errors = $state<Record<number, string>>({});
 	let justKept = $state<number>();
+	let retrying = $state(false);
+	let retryFailed = $state(false);
+
+	async function retry(button: HTMLElement) {
+		if (retrying) return;
+		retrying = true;
+		retryFailed = false;
+		await onretry?.();
+		await tick();
+		retrying = false;
+		retryFailed = offline;
+		if (!offline) takeFocus(input, button);
+	}
 
 	const rows = $derived(
 		links.map((link) => ({ link, title: link.title || link.url, done: kept.has(link.url) }))
@@ -190,12 +207,26 @@
 	<div aria-live="polite">
 		{#if offline}
 			<p id="reader-add-offline" class="text-muted-foreground text-sm">{m.reader_add_offline()}</p>
+			{#if retryFailed}
+				<p class="text-destructive text-sm">{m.error_failed()}</p>
+			{/if}
 		{:else if saving}
 			<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
 		{:else if problem !== undefined}
 			<p id="reader-address-error" class="text-destructive text-sm">{saveProblem(problem)}</p>
 		{/if}
 	</div>
+	{#if offline && onretry}
+		<!-- aria-disabled: it keeps the focus while the server is asked. -->
+		<Button
+			variant="outline"
+			class="min-h-11 self-start aria-disabled:opacity-50"
+			aria-disabled={retrying}
+			onclick={(event: MouseEvent) => retry(event.currentTarget as HTMLElement)}
+		>
+			{m.retry()}
+		</Button>
+	{/if}
 </form>
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>
 

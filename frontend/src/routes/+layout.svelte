@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import '#lib/i18n/locale.js';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { browser } from '$app/env';
 	import { afterNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -9,6 +9,7 @@
 	import { pageView, startAnalytics } from '#lib/analytics.svelte.js';
 	import ConsentBanner from '#lib/components/ConsentBanner.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { takeFocus } from '#lib/focus.js';
 	import Warning from '~icons/iconoir/warning-triangle';
 	import { m } from '#lib/paraglide/messages.js';
 	import { closeExpiryNotice } from '#lib/reader/store.js';
@@ -28,6 +29,8 @@
 		page.url.pathname === resolve('/') || page.url.pathname === resolve('/login')
 	);
 	const screen = $derived(links.find(({ route }) => page.url.pathname === resolve(route))?.label);
+	// Of the screen that could not be read. An unknown address has no name of its own.
+	const unreachableTitle = $derived(screen?.() ?? m.unreachable_title());
 	let noticeClosed = $state(false);
 
 	function closeNotice() {
@@ -35,6 +38,13 @@
 		noticeClosed = true;
 		// The pressed button is gone with the notice.
 		document.getElementById('main')?.focus();
+	}
+
+	async function retry() {
+		await invalidateAll();
+		await tick();
+		// The button is gone once the screen is there.
+		if (!data.unreachable) takeFocus(document.getElementById('main'));
 	}
 
 	if (browser) document.documentElement.lang = getLocale();
@@ -45,7 +55,7 @@
 
 <svelte:head>
 	{#if data.unreachable}
-		<title>{screen?.()} · special-palm-tree</title>
+		<title>{unreachableTitle} · special-palm-tree</title>
 	{/if}
 </svelte:head>
 
@@ -110,9 +120,9 @@
 	>
 		{#if data.unreachable}
 			<!-- No page is rendered, so its title and heading are given here. -->
-			<h1>{screen?.()}</h1>
+			<h1>{unreachableTitle}</h1>
 			<p class="mt-4" role="alert">{m.error_failed()}</p>
-			<Button class="mt-4" onclick={() => invalidateAll()}>{m.retry()}</Button>
+			<Button class="mt-4" onclick={retry}>{m.retry()}</Button>
 			{#if data.offlineReader}
 				<a
 					href={resolve('/reader')}

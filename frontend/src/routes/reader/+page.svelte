@@ -170,7 +170,11 @@
 
 <!-- Hidden beside an article, not removed: what was added stays for the way back. -->
 <div hidden={item !== null}>
-	<ReaderAdd account={data?.account} {offline} />
+	<ReaderAdd
+		account={data?.account}
+		{offline}
+		onretry={connected && data?.offlineReader ? invalidateAll : undefined}
+	/>
 </div>
 
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>
@@ -226,9 +230,9 @@
 	{/if}
 	<ul class="mt-4 flex flex-col gap-1">
 		{#each articles as each (each.id)}
-			<li class="flex min-h-14 items-start gap-2 py-1">
+			<li class="flex min-h-14 flex-wrap items-start gap-2 py-1">
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() -->
-				<a href={address(each.id)} class="block min-w-0 flex-1 [overflow-wrap:anywhere]">
+				<a href={address(each.id)} class="block min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
 					<bdi class="font-heading block text-[0.9375rem] font-semibold">
 						{each.title || each.url}
 					</bdi>
@@ -242,7 +246,7 @@
 				<Button
 					variant="ghost"
 					size="icon-lg"
-					class="text-muted-foreground -mr-3 min-h-11 min-w-11"
+					class="text-muted-foreground -mr-3 ml-auto min-h-11 min-w-11"
 					aria-label={m.reader_delete({ title: each.title || each.url })}
 					title={m.reader_delete({ title: each.title || each.url })}
 					onclick={(e) => ask(each, e.currentTarget as HTMLElement)}
