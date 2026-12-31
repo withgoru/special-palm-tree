@@ -45,24 +45,37 @@ export async function verifyCode(
 	return 'failed';
 }
 
+/**
+ * How long the server has to say who is signed in. Below the 3 seconds within which the reader
+ * opens without an answer, to leave time for the rest.
+ */
+export const SESSION_TIMEOUT = 2500;
+
 /** 'unknown' when the server gave no verdict: that is not the same as signed out. */
 export async function getSession(fetcher: Fetch): Promise<{
 	state: 'in' | 'out' | 'unknown';
 	locale?: Locale;
 	disconnected?: true;
 	unreadable?: true;
+	/** Tells accounts apart on this device (src/lib/reader/store.ts). */
+	account?: string;
 }> {
+	const abort = new AbortController();
+	// Covers the body too.
+	const timer = setTimeout(() => abort.abort(), SESSION_TIMEOUT);
 	try {
-		const response = await fetcher('/api/me');
+		const response = await fetcher('/api/me', { signal: abort.signal });
 		if (response.status === 401) return { state: 'out' };
 		if (!response.ok) return { state: 'unknown' };
 		const data = (await response.json()) as {
+			account?: unknown;
 			locale?: unknown;
 			webhook_status?: unknown;
 		} | null;
 		const locale = data?.locale;
 		return {
 			state: 'in',
+			...(typeof data?.account === 'string' && { account: data.account }),
 			locale: isLocale(locale) ? (locale as Locale) : undefined,
 			// Discord refused the webhook: every screen says so.
 			...(data?.webhook_status === 'invalid' && { disconnected: true }),
@@ -71,6 +84,8 @@ export async function getSession(fetcher: Fetch): Promise<{
 		};
 	} catch {
 		return { state: 'unknown' };
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -84,6 +99,15 @@ export function rememberSession(state: 'in' | 'out' | 'unknown') {
 		else if (state === 'out') localStorage.removeItem('signed-in');
 	} catch {
 		// Storage is blocked.
+	}
+}
+
+/** The mark of rememberSession: what stands in for the server when it gives no answer. */
+export function wasSignedIn() {
+	try {
+		return localStorage.getItem('signed-in') !== null;
+	} catch {
+		return false;
 	}
 }
 

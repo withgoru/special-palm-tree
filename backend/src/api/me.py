@@ -22,7 +22,7 @@ from adapters.webhook_store import (
     stored_webhook,
 )
 from api.deps import SESSION_COOKIE, ApiError, Context, Ctx, CurrentUser, Db
-from core.auth import is_delete_phrase, normalize_locale
+from core.auth import is_delete_phrase, normalize_locale, reader_account
 from core.webhook import MAX_INPUT, is_webhook_url, last4
 
 router = APIRouter(prefix="/api/me")
@@ -50,7 +50,10 @@ def me(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, str | None]:
     # Discord that refused.
     if status == "ok" and not url:
         status = "unreadable"
+    secret = ctx.settings.auth_secret
     return {
+        # For the reader on the device (design.md 4). None without the secret.
+        "account": reader_account(secret, user.id, user.created_at) if secret else None,
         "email": user.email,
         "locale": user.locale,
         "webhook_status": status,

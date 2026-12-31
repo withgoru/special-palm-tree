@@ -181,5 +181,10 @@
 	"reader_test_result": "{blocks} blocks, {chars} characters, {ms} ms (fetch {fetch} ms)",
 	"reader_test_cut": "Cut at the length limit.",
 	"reader_test_error": "Failed: {code}",
-	"reader_test_empty": "No post with an address."
+	"reader_test_empty": "No post with an address.",
+	"nav_reader": "Reader",
+	"close": "Close",
+	"reader_empty": "Nothing is kept on this device.",
+	"reader_offline_link": "Open the Reader",
+	"reader_expired": "Your account could not be confirmed for 30 days, so the Reader articles on this device were deleted."
 }

@@ -26,6 +26,7 @@ class User:
     email: str
     locale: str
     webhook_status: str
+    created_at: int
 
 
 class InvalidCode(Exception):
@@ -182,7 +183,8 @@ def log_in(
 
 def session_user(con: sqlite3.Connection, session_hash: str, now: int) -> User | None:
     row = con.execute(
-        "SELECT users.id, users.email, users.locale, users.webhook_status "
+        "SELECT users.id, users.email, users.locale, users.webhook_status, "
+        "users.created_at "
         "FROM sessions JOIN users ON users.id = sessions.user_id "
         "WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
         (session_hash, now),

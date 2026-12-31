@@ -3,10 +3,12 @@ import {
 	getSession,
 	isEmail,
 	rememberSession,
+	SESSION_TIMEOUT,
 	requestCode,
 	secondsLeft,
 	toCode,
-	verifyCode
+	verifyCode,
+	wasSignedIn
 } from './auth';
 
 const answer = (status: number, body: unknown) =>
@@ -73,6 +75,28 @@ describe('getSession', () => {
 	it('does not sign out without a network', async () => {
 		expect(await getSession(offline)).toEqual({ state: 'unknown' });
 	});
+
+	it('gives up on a server that does not answer', async () => {
+		vi.useFakeTimers();
+		const silent = vi.fn<typeof fetch>(
+			(_input, init) =>
+				new Promise((_resolve, reject) =>
+					init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+				)
+		);
+		const session = getSession(silent);
+
+		await vi.advanceTimersByTimeAsync(SESSION_TIMEOUT);
+
+		expect(await session).toEqual({ state: 'unknown' });
+		expect(SESSION_TIMEOUT).toBeLessThanOrEqual(3000);
+		vi.useRealTimers();
+	});
+
+	it('reads the account value', async () => {
+		expect((await getSession(answer(200, { account: 'abc' }))).account).toBe('abc');
+		expect((await getSession(answer(200, { account: null }))).account).toBeUndefined();
+	});
 });
 
 describe('input helpers', () => {
@@ -101,6 +125,7 @@ describe('rememberSession', () => {
 	it('keeps the flag only while signed in', () => {
 		const store = new Map<string, string>();
 		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => store.get(key) ?? null,
 			setItem: (key: string, value: string) => store.set(key, value),
 			removeItem: (key: string) => store.delete(key)
 		});
@@ -108,6 +133,7 @@ describe('rememberSession', () => {
 		rememberSession('in');
 		rememberSession('unknown');
 		expect(store.get('signed-in')).toBe('1');
+		expect(wasSignedIn()).toBe(true);
 		rememberSession('out');
 		expect(store.has('signed-in')).toBe(false);
 		vi.unstubAllGlobals();

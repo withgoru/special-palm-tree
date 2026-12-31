@@ -21,6 +21,9 @@ const SHELL_CACHES = 'spt-shell-';
 const FONT_CACHE = 'spt-fonts';
 /** How long a navigation waits for the network before the cached shell is used. */
 export const NAVIGATION_TIMEOUT = 3000;
+// Opens from the cache at once: it is for reading without a network, and on a slow one the wait
+// above and the one for the session would add up.
+const CACHED_FIRST = '/reader';
 
 const TYPES = {
 	html: /^text\/html\b/i,
@@ -138,7 +141,13 @@ export function respond(env: Env, request: Request, keep: (p: Promise<unknown>) 
 	if (request.method !== 'GET' || url.origin !== env.origin) return;
 	if (request.mode === 'navigate') {
 		const path = url.pathname.replace(/(?<=.)\/$/, '');
-		return env.screens.includes(path) ? navigate(env, request) : undefined;
+		if (!env.screens.includes(path)) return;
+		if (path === CACHED_FIRST) {
+			return stored(env, SHELL, SHELL_CACHES + env.version).then(
+				(shell) => shell ?? env.fetch(request)
+			);
+		}
+		return navigate(env, request);
 	}
 	const path = url.pathname;
 	if (isFont(path)) return font(env, request, path, keep);

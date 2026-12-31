@@ -19,6 +19,7 @@
 	import { pickedLocale } from '#lib/i18n/locale.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { forgetAccount, soon } from '#lib/reader/store.js';
 
 	// Public, and set when the frontend is built (docs/operations.md).
 	const siteKey: string = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '';
@@ -121,6 +122,8 @@
 		});
 		if (result === 'signed_in') {
 			track('login');
+			// Who signed in is known only from the next answer: show nobody's articles until then.
+			await soon(forgetAccount);
 			// A full load, so that nothing from before sign-in stays. busy stays on until then.
 			location.replace(resolve('/posts'));
 			return;

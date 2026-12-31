@@ -181,5 +181,10 @@
 	"reader_test_result": "블록 {blocks}개, {chars}자, {ms}ms (가져오기 {fetch}ms)",
 	"reader_test_cut": "길이 제한에서 잘렸습니다.",
 	"reader_test_error": "실패: {code}",
-	"reader_test_empty": "주소가 있는 글이 없습니다."
+	"reader_test_empty": "주소가 있는 글이 없습니다.",
+	"nav_reader": "Reader",
+	"close": "닫기",
+	"reader_empty": "이 기기에 저장한 글이 없습니다.",
+	"reader_offline_link": "Reader 열기",
+	"reader_expired": "30일 동안 계정을 확인하지 못해 이 기기에 저장한 Reader 글을 지웠습니다."
 }

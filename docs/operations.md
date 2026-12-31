@@ -134,7 +134,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
    sudo systemctl restart spt-api
    ```
 
-   `AUTH_SECRET`을 바꾸면 보낸 코드는 못 쓰고 발송 제한 계산이 처음부터 시작한다. 로그인한 세션은 유지된다.
+   `AUTH_SECRET`을 바꾸면 보낸 코드는 못 쓰고 발송 제한 계산이 처음부터 시작한다. 로그인한 세션은 유지된다. 기기에 저장한 Reader 글은 다음 접속 때 지워진다(계정을 구분하는 값이 바뀐다).
 
 4. **초대:** 관리자 화면은 없다. VM에서 DB를 열어 주소를 소문자로 넣는다. 초대 메일은 가지 않으므로 서비스 주소는 직접 알려준다. Owner 자신의 주소도 넣어야 첫 로그인이 된다.
 
@@ -256,7 +256,7 @@ sudo systemctl start spt-backup
 
 | 이름 | 교체 방법 | 영향 |
 |---|---|---|
-| `AUTH_SECRET` | `openssl rand -hex 32` | 보낸 코드 무효, 발송 제한 계산 초기화. 세션 유지 |
+| `AUTH_SECRET` | `openssl rand -hex 32` | 보낸 코드 무효, 발송 제한 계산 초기화. 세션 유지. 기기의 Reader 글은 다음 접속 때 삭제 |
 | `RESEND_API_KEY` | Resend에서 새 키 → 교체 → 이전 키 삭제 | 교체 전에 지우면 메일 발송 실패 |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile 위젯에서 교체(rotate) | 반영 전까지 코드 요청이 실패할 수 있다 |
 | `WEBHOOK_KEY` | `openssl rand -hex 32` (유출됐을 때만) | 저장한 webhook을 모두 다시 저장해야 한다 |

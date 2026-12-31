@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { consent, track } from '#lib/analytics.svelte.js';
 	import { deleteAccount, isPhrase, logOut, logOutAll } from '#lib/account.js';
+	import { rememberSession } from '#lib/auth.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
@@ -12,6 +13,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import type { Locale } from '#lib/i18n/locale.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { soon, wipe } from '#lib/reader/store.js';
 	import {
 		getWebhook,
 		removeWebhook,
@@ -146,8 +148,17 @@
 		input?.focus();
 	}
 
-	/** A full load, so that nothing of the account stays on the screen. */
-	const toLogin = () => location.replace(resolve('/login'));
+	/**
+	 * After logging out or deleting the account: nothing of it stays on this device, and the full
+	 * load leaves nothing on the screen.
+	 */
+	async function toLogin() {
+		// No answer to the next screen must not open the reader.
+		rememberSession('out');
+		// Not for ever: what is left over is removed at the next start.
+		await soon(wipe, 3000);
+		location.replace(resolve('/login'));
+	}
 
 	async function leave(call: typeof logOut, event: Event) {
 		const opener = event.currentTarget as HTMLElement;

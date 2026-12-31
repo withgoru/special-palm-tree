@@ -53,7 +53,7 @@ beforeEach(() => {
 		origin: ORIGIN,
 		version: '1',
 		files: [JS, CSS, FONT],
-		screens: ['/posts', '/settings']
+		screens: ['/posts', '/reader', '/settings']
 	};
 	fetcher.mockClear();
 });
@@ -150,6 +150,11 @@ describe('respond', () => {
 		const response = answer('/posts', 'navigate')!;
 		await vi.advanceTimersByTimeAsync(NAVIGATION_TIMEOUT);
 		expect(await (await response).text()).toContain(JS);
+	});
+
+	it('opens the reader from the cache without asking the network', async () => {
+		expect(await (await answer('/reader?item=1', 'navigate'))!.text()).toContain(JS);
+		expect(fetcher).not.toHaveBeenCalled();
 	});
 
 	it('keeps a font once it is used', async () => {

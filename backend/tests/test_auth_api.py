@@ -127,7 +127,9 @@ def test_signup_login_and_logout(world: World) -> None:
         assert attribute in session
     token = client.cookies["__Host-session"]
     assert world.sql("SELECT token_hash FROM sessions") != [(token,)]
-    assert client.get("/api/me").json() == {
+    me = client.get("/api/me").json()
+    assert re.fullmatch(r"[0-9a-f]{64}", me.pop("account"))
+    assert me == {
         "email": EMAIL,
         "locale": "ko",
         "webhook_status": "none",
@@ -479,3 +481,35 @@ def test_attempts_are_written_with_or_without_a_mailed_code(
     check(client, "000000", email)
 
     assert world.sql("SELECT attempts FROM login_codes") == [(1,)]
+
+
+def test_account_value_for_the_device(world: World) -> None:
+    world.invite()
+    world.invite("other@example.com")
+    first, second = world.client(), world.client("203.0.113.2")
+    sign_in(world, first)
+    sign_in(world, second, "other@example.com")
+
+    def account(client: TestClient) -> str:
+        return client.get("/api/me").json()["account"]
+
+    mine = account(first)
+    assert account(first) == mine
+    assert account(second) != mine
+    # The same id with another time of creation, as after a restore.
+    world.sql("UPDATE users SET created_at = created_at + 1 WHERE email = ?", EMAIL)
+    assert account(first) != mine
+
+
+def test_account_value_follows_the_secret(world: World) -> None:
+    world.invite()
+    client = world.client()
+    sign_in(world, client)
+    token = client.cookies["__Host-session"]
+    mine = client.get("/api/me").json()["account"]
+
+    for secret, expected in (("b" * 32, str), ("", type(None))):
+        other = world.client(auth_secret=secret)
+        other.cookies.set("__Host-session", token)
+        value = other.get("/api/me").json()["account"]
+        assert isinstance(value, expected) and value != mine
