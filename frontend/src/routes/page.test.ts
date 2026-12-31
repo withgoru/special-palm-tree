@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import Feeds from './feeds/+page.svelte';
+import Import from './feeds/import/+page.svelte';
 import Landing from './+page.svelte';
 import Items from './posts/+page.svelte';
 import Reader from './reader/+page.svelte';
@@ -15,6 +16,7 @@ describe('pages', () => {
 		['/', Landing, 'special-palm-tree'],
 		['/posts', Items, 'Posts'],
 		['/feeds', Feeds, 'Feeds'],
+		['/feeds/import', Import, 'Import OPML'],
 		['/settings', Settings, 'Settings'],
 		['/reader', Reader, 'Reader']
 	])('%s renders one top-level heading', (_path, Page, heading) => {
