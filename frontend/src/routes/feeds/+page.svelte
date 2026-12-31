@@ -371,8 +371,8 @@
 	</p>
 	<ul class="mt-3 flex flex-col gap-2">
 		{#each feeds as feed (feed.id)}
-			<li id="feed-{feed.id}" tabindex="-1" class="flex min-h-14 items-start gap-2 py-1">
-				<div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+			<li id="feed-{feed.id}" tabindex="-1" class="flex min-h-14 flex-wrap items-start gap-2 py-1">
+				<div class="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
 					<p class="font-heading text-[0.9375rem] font-semibold">
 						<bdi>{name(feed)}</bdi>
 					</p>
@@ -426,22 +426,24 @@
 						{/if}
 					</div>
 				</div>
-				<Switch
-					aria-label={m.feed_notify_name({ name: name(feed) })}
-					bind:checked={() => switching[feed.id] ?? feed.notify, (on) => void notify(feed, on)}
-				/>
-				<Button
-					id="remove-{feed.id}"
-					variant="ghost"
-					size="icon-lg"
-					class="text-muted-foreground -mr-3 min-h-11 min-w-11"
-					aria-label={m.feed_remove_name({ name: name(feed) })}
-					title={m.feed_remove_name({ name: name(feed) })}
-					disabled={working.includes(feed.id)}
-					onclick={(event: MouseEvent) => ask(feed, event.currentTarget as HTMLElement)}
-				>
-					<Trash class="size-5" aria-hidden="true" />
-				</Button>
+				<div class="-mr-3 ml-auto flex items-start gap-2">
+					<Switch
+						aria-label={m.feed_notify_name({ name: name(feed) })}
+						bind:checked={() => switching[feed.id] ?? feed.notify, (on) => void notify(feed, on)}
+					/>
+					<Button
+						id="remove-{feed.id}"
+						variant="ghost"
+						size="icon-lg"
+						class="text-muted-foreground min-h-11 min-w-11"
+						aria-label={m.feed_remove_name({ name: name(feed) })}
+						title={m.feed_remove_name({ name: name(feed) })}
+						disabled={working.includes(feed.id)}
+						onclick={(event: MouseEvent) => ask(feed, event.currentTarget as HTMLElement)}
+					>
+						<Trash class="size-5" aria-hidden="true" />
+					</Button>
+				</div>
 			</li>
 		{/each}
 	</ul>

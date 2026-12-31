@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import { takeFocus } from '#lib/focus.js';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -71,6 +72,7 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
+		const form = event.currentTarget as HTMLElement;
 		if (saving || removing) return;
 		notice = '';
 		removeFailed = false;
@@ -90,7 +92,7 @@
 			saving = false;
 			saveError = result.error;
 			await tick();
-			input?.focus();
+			takeFocus(input, form);
 			return;
 		}
 		saving = false;
@@ -134,7 +136,7 @@
 			removeFailed = true;
 			// The button could not take the focus while it was disabled.
 			await tick();
-			removeButton?.focus();
+			takeFocus(removeButton);
 			return;
 		}
 		track('webhook_remove');
@@ -171,7 +173,7 @@
 		logoutFailed = true;
 		// The button lost the focus while it was disabled.
 		await tick();
-		opener.focus();
+		takeFocus(opener, opener);
 	}
 
 	function closeDelete() {
@@ -335,8 +337,9 @@
 </section>
 
 {#if consent.enabled}
-	<section aria-labelledby="analytics-heading" class="mt-8">
-		<h2 id="analytics-heading" class="font-heading font-bold">{m.analytics_title()}</h2>
+	<!-- Not a named region: the consent banner has one of this name. -->
+	<section class="mt-8">
+		<h2 class="font-heading font-bold">{m.analytics_title()}</h2>
 		<div class="mt-2">
 			<AnalyticsSetting />
 		</div>

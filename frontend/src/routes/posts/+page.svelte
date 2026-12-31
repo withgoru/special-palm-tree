@@ -669,11 +669,13 @@
 				{/each}
 			</Tabs.List>
 			{#if feeds && filter !== 'saved'}
-				<div class="wide:w-auto flex w-full max-w-full items-center gap-2">
+				<div
+					class="wide:w-auto flex w-full max-w-full flex-wrap items-center gap-x-2 wide:flex-nowrap"
+				>
 					<label for="feed-select" class="shrink-0">{m.feed_select_label()}</label>
 					<select
 						id="feed-select"
-						class="border-input bg-background wide:max-w-64 min-h-11 w-full min-w-0 rounded-lg border px-2"
+						class="border-input bg-background wide:max-w-64 min-h-11 min-w-0 flex-1 basis-40 rounded-lg border px-2"
 						onchange={chooseFeed}
 					>
 						<option value="" selected={feedId === undefined}>{m.feed_select_all()}</option>

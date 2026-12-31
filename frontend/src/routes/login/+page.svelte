@@ -14,6 +14,7 @@
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import PrivacyNotice from '#lib/components/PrivacyNotice.svelte';
 	import Turnstile from '#lib/components/Turnstile.svelte';
+	import { takeFocus } from '#lib/focus.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { pickedLocale } from '#lib/i18n/locale.js';
@@ -60,8 +61,15 @@
 		if (value && (problem === 'human' || problem === 'load')) problem = undefined;
 	}
 
+	/** To the message and not to a field, whose keyboard would cover it on a phone. */
+	async function showProblem(form: HTMLElement) {
+		await tick();
+		takeFocus(document.getElementById('form-error'), form);
+	}
+
 	async function askForCode(event: SubmitEvent) {
 		event.preventDefault();
+		const form = event.currentTarget as HTMLElement;
 		if (busy || !siteKey) return;
 		const address = email.trim();
 		badEmail = !isEmail(address);
@@ -100,12 +108,13 @@
 		} else {
 			problem = result;
 			// The pressed button lost the focus while it was disabled.
-			emailInput?.focus();
+			await showProblem(form);
 		}
 	}
 
 	async function checkCode(event: SubmitEvent) {
 		event.preventDefault();
+		const form = event.currentTarget as HTMLElement;
 		if (busy) return;
 		if (code.length !== 6) {
 			problem = 'code';
@@ -135,7 +144,8 @@
 			closedHeading?.focus();
 		} else {
 			problem = result;
-			codeInput?.focus();
+			if (result === 'code') codeInput?.focus();
+			else await showProblem(form);
 		}
 	}
 
@@ -155,7 +165,7 @@
 	<!-- Always present, so that screen readers announce what appears in it. -->
 	<div aria-live="polite">
 		{#if problem}
-			<p id="form-error" class="text-destructive">{problems[problem]()}</p>
+			<p id="form-error" tabindex="-1" class="text-destructive">{problems[problem]()}</p>
 			{#if problem === 'failed' && siteKey}
 				<Button type="submit" variant="outline" class="mt-2" disabled={busy}>{m.retry()}</Button>
 			{/if}

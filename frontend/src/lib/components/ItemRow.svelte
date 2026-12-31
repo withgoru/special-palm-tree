@@ -67,9 +67,9 @@
 	</bdi>
 {/snippet}
 
-<li id="item-{item.id}" tabindex="-1" class="flex min-h-14 items-start gap-2 py-1">
+<li id="item-{item.id}" tabindex="-1" class="flex min-h-14 flex-wrap items-start gap-2 py-1">
 	<!-- The link covers the whole text column, so that it is large enough to touch. -->
-	<div class="@container relative isolate min-w-0 flex-1">
+	<div class="@container relative isolate min-w-0 flex-1 basis-36">
 		<div
 			class={[
 				'font-heading text-[0.9375rem]',
@@ -176,49 +176,52 @@
 			{/if}
 		</div>
 	</div>
-	<Button
-		variant="ghost"
-		size="icon-lg"
-		class="text-muted-foreground min-h-11 min-w-11"
-		aria-label={toggleName}
-		title={toggleName}
-		onclick={ontoggle}
-	>
-		{#if item.read}
-			<CheckCircle class="size-5" aria-hidden="true" />
-		{:else}
-			<Circle class="size-5" aria-hidden="true" />
-		{/if}
-	</Button>
-	{#if removable}
+	<!-- One group, which goes below the text when large text leaves no room beside it. -->
+	<div class="-mr-3 ml-auto flex items-start gap-2">
 		<Button
 			variant="ghost"
 			size="icon-lg"
-			class="text-muted-foreground -mr-3 -ml-2 min-h-11 min-w-11"
-			aria-label={m.item_delete({ title })}
-			title={m.item_delete({ title })}
-			onclick={(event: MouseEvent) => ondelete(event.currentTarget as HTMLElement)}
+			class="text-muted-foreground min-h-11 min-w-11"
+			aria-label={toggleName}
+			title={toggleName}
+			onclick={ontoggle}
 		>
-			<Trash class="size-5" aria-hidden="true" />
-		</Button>
-	{:else}
-		<Button
-			variant="ghost"
-			size="icon-lg"
-			class="text-muted-foreground -mr-3 -ml-2 min-h-11 min-w-11"
-			aria-label={m.item_save({ title })}
-			title={m.item_save({ title })}
-			aria-pressed={item.saved_id !== null}
-			onclick={(event: MouseEvent) =>
-				item.saved_id !== null && item.direct
-					? ondelete(event.currentTarget as HTMLElement)
-					: onsave()}
-		>
-			{#if item.saved_id === null}
-				<Bookmark class="size-5" aria-hidden="true" />
+			{#if item.read}
+				<CheckCircle class="size-5" aria-hidden="true" />
 			{:else}
-				<BookmarkSolid class="size-5" aria-hidden="true" />
+				<Circle class="size-5" aria-hidden="true" />
 			{/if}
 		</Button>
-	{/if}
+		{#if removable}
+			<Button
+				variant="ghost"
+				size="icon-lg"
+				class="text-muted-foreground -ml-2 min-h-11 min-w-11"
+				aria-label={m.item_delete({ title })}
+				title={m.item_delete({ title })}
+				onclick={(event: MouseEvent) => ondelete(event.currentTarget as HTMLElement)}
+			>
+				<Trash class="size-5" aria-hidden="true" />
+			</Button>
+		{:else}
+			<Button
+				variant="ghost"
+				size="icon-lg"
+				class="text-muted-foreground -ml-2 min-h-11 min-w-11"
+				aria-label={m.item_save({ title })}
+				title={m.item_save({ title })}
+				aria-pressed={item.saved_id !== null}
+				onclick={(event: MouseEvent) =>
+					item.saved_id !== null && item.direct
+						? ondelete(event.currentTarget as HTMLElement)
+						: onsave()}
+			>
+				{#if item.saved_id === null}
+					<Bookmark class="size-5" aria-hidden="true" />
+				{:else}
+					<BookmarkSolid class="size-5" aria-hidden="true" />
+				{/if}
+			</Button>
+		{/if}
+	</div>
 </li>
