@@ -18,6 +18,7 @@
 		setNotify,
 		timeText
 	} from '#lib/feeds.js';
+	import { writeOpml } from '#lib/opml.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { getWebhook } from '#lib/webhook.js';
@@ -106,6 +107,18 @@
 			clearTimeout(timer);
 		};
 	});
+
+	function download() {
+		const file = new Blob([writeOpml(feeds ?? [])], { type: 'text/x-opml' });
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(file);
+		link.download = 'special-palm-tree.opml';
+		document.body.append(link);
+		link.click();
+		link.remove();
+		// Some browsers read the file after the click returns.
+		setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+	}
 
 	async function toggle() {
 		// Closing would hide how a pending addition ends.
@@ -447,6 +460,34 @@
 			</li>
 		{/each}
 	</ul>
+{/if}
+
+{#if feeds}
+	<section class="mt-6" aria-labelledby="opml-title">
+		<h2 id="opml-title" class="font-heading font-bold">{m.opml_title()}</h2>
+		<div class="mt-2 flex flex-wrap gap-2">
+			<Button
+				href={resolve('/feeds/import')}
+				variant="outline"
+				class="min-h-11 max-w-full whitespace-normal"
+			>
+				{m.opml_import()}
+			</Button>
+			{#if feeds.length > 0}
+				<Button
+					variant="outline"
+					class="min-h-11 max-w-full whitespace-normal"
+					aria-describedby="opml-note"
+					onclick={download}
+				>
+					{m.opml_export()}
+				</Button>
+			{/if}
+		</div>
+		{#if feeds.length > 0}
+			<p id="opml-note" class="text-muted-foreground mt-2 text-sm">{m.opml_export_note()}</p>
+		{/if}
+	</section>
 {/if}
 
 <ConfirmDialog
