@@ -8,6 +8,12 @@ import type { Block } from './extract.js';
 export const DATABASE = 'spt-reader';
 /** An account that could not be confirmed for this long loses its articles. */
 export const EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+/** How many articles one account may keep. Nothing is removed to make room. */
+export const MAX_ARTICLES = 200;
+/** localStorage: the account the server named last, also when IndexedDB took no write. */
+const CURRENT = 'reader-account';
+/** BroadcastChannel: what other tabs must know. */
+const CHANNEL = 'spt-reader';
 // checked_at is written again only after this long: a write copies the whole article.
 const REFRESH_MS = 60 * 60 * 1000;
 
@@ -24,6 +30,8 @@ export interface Article {
 	/** The name of the feed, or ''. */
 	source: string;
 	blocks: Block[];
+	/** The end was left out (extract.ts). */
+	truncated?: boolean;
 }
 
 export interface Stored extends Article {
@@ -52,6 +60,52 @@ const flag = {
 		}
 	}
 };
+
+/**
+ * account: the one whose articles may be shown now, null for nobody's. Without it, only the
+ * articles kept have changed.
+ */
+export interface Change {
+	account?: string | null;
+}
+
+function tell(change: Change) {
+	try {
+		const channel = new BroadcastChannel(CHANNEL);
+		channel.postMessage(change);
+		channel.close();
+	} catch {
+		// Not supported: other tabs learn of it at their next change of screen.
+	}
+}
+
+/** Calls listener for every Change, of this tab or another, until the result is called. */
+export function watch(listener: (change: Change) => void) {
+	try {
+		const channel = new BroadcastChannel(CHANNEL);
+		channel.onmessage = (event) => listener(event.data as Change);
+		return () => channel.close();
+	} catch {
+		return () => {};
+	}
+}
+
+/** The CURRENT mark, or null. */
+function marked() {
+	try {
+		return localStorage.getItem(CURRENT);
+	} catch {
+		return null;
+	}
+}
+
+function mark(account: string) {
+	try {
+		localStorage.setItem(CURRENT, account);
+	} catch {
+		// Storage is blocked or full.
+	}
+}
 
 function open() {
 	return new Promise<IDBDatabase>((resolve, reject) => {
@@ -91,6 +145,8 @@ export async function wipe() {
 	// Kept until it worked, so that a closed tab or an error leaves it to the next start.
 	flag.set(WIPE, true);
 	flag.set(EXPIRED, false);
+	// Before the work: other tabs hide the articles even if it fails.
+	tell({ account: null });
 	try {
 		await transaction('readwrite', (tx) => {
 			tx.objectStore(ARTICLES).clear();
@@ -110,6 +166,11 @@ export async function wipe() {
  */
 export async function sync(confirmed: string | undefined, now = Date.now()) {
 	if (flag.get(WIPE)) await wipe();
+	// Before the write, which may fail: the account before this one must not be shown again.
+	if (confirmed && confirmed !== marked()) {
+		mark(confirmed);
+		tell({ account: confirmed });
+	}
 	const expired = await transaction('readwrite', (tx) => {
 		const articles = tx.objectStore(ARTICLES);
 		const latest = new Map<string, number>();
@@ -142,7 +203,10 @@ export async function sync(confirmed: string | undefined, now = Date.now()) {
 		};
 		return () => removed;
 	});
-	if (expired) flag.set(EXPIRED, true);
+	if (expired) {
+		flag.set(EXPIRED, true);
+		tell({});
+	}
 }
 
 function refresh(articles: IDBObjectStore, account: string, now: number) {
@@ -161,34 +225,100 @@ function refresh(articles: IDBObjectStore, account: string, now: number) {
 	};
 }
 
+/** The stored account, unless the mark says that the server has named another since. */
+function accountIn(tx: IDBTransaction) {
+	const request = tx.objectStore(META).get('account');
+	return () => {
+		const account = request.result as string | undefined;
+		const last = marked();
+		return last === null || last === account ? account : undefined;
+	};
+}
+
 /** The account the server named last, for when it gives no answer. */
 export function currentAccount() {
-	return transaction('readonly', (tx) => {
-		const request = tx.objectStore(META).get('account');
-		return () => request.result as string | undefined;
-	});
+	return transaction('readonly', accountIn);
 }
 
 /** Someone signed in and the server has not yet said who: show nobody's articles. */
-export function forgetAccount() {
-	return transaction('readwrite', (tx) => {
+export async function forgetAccount() {
+	tell({ account: null });
+	await transaction('readwrite', (tx) => {
 		tx.objectStore(META).delete('account');
 		return () => {};
 	});
 }
 
-export function saveArticle(account: string, url: string, article: Article, now = Date.now()) {
-	return transaction('readwrite', (tx) => {
+export type Saved = { ok: true; id: string } | { ok: false; error: 'full' | 'signed_out' };
+
+/**
+ * Keeps the article, if account is still the current one: another tab may have signed out since
+ * this one asked for the page.
+ */
+export async function saveArticle(
+	account: string,
+	url: string,
+	article: Article,
+	now = Date.now()
+) {
+	const saved = await transaction<Saved>('readwrite', (tx) => {
 		const articles = tx.objectStore(ARTICLES);
+		let result: Saved = { ok: false, error: 'signed_out' };
+		const current = accountIn(tx);
 		const found = articles.get([account, url]);
-		found.onsuccess = () => {
-			const id = (found.result as Stored | undefined)?.id ?? crypto.randomUUID();
-			const { title, source, blocks } = article;
-			const value = { account, url, id, title, source, blocks, saved_at: now, checked_at: now };
-			articles.put(value satisfies Stored);
+		const count = articles.count(ofAccount(account));
+		// The last request: the others have their results by now.
+		count.onsuccess = () => {
+			if (flag.get(WIPE) || current() !== account) return;
+			const old = found.result as Stored | undefined;
+			if (!old && count.result >= MAX_ARTICLES) {
+				result = { ok: false, error: 'full' };
+				return;
+			}
+			const id = old?.id ?? crypto.randomUUID();
+			const { title, source, blocks, truncated } = article;
+			const value = { account, url, id, title, source, blocks, truncated };
+			articles.put({ ...value, saved_at: now, checked_at: now } satisfies Stored);
+			result = { ok: true, id };
 		};
+		return () => result;
+	});
+	if (saved.ok) tell({});
+	return saved;
+}
+
+/** The address and id of each of the account's articles, without reading any of them. */
+export function keptArticles(account: string) {
+	return transaction('readonly', (tx) => {
+		const kept = new Map<string, string>();
+		const cursor = tx.objectStore(ARTICLES).index('id').openKeyCursor();
+		cursor.onsuccess = () => {
+			if (!cursor.result) return;
+			const [owner, url] = cursor.result.primaryKey as [string, string];
+			if (owner === account) kept.set(url, cursor.result.key as string);
+			cursor.result.continue();
+		};
+		return () => kept;
+	});
+}
+
+export function getArticle(account: string, id: string) {
+	return transaction('readonly', (tx) => {
+		const request = tx.objectStore(ARTICLES).index('id').get(id);
+		return () => {
+			const article = request.result as Stored | undefined;
+			return article?.account === account ? article : undefined;
+		};
+	});
+}
+
+/** One article of the account, or all of them without a url. */
+export async function removeArticles(account: string, url?: string) {
+	await transaction('readwrite', (tx) => {
+		tx.objectStore(ARTICLES).delete(url === undefined ? ofAccount(account) : [account, url]);
 		return () => {};
 	});
+	tell({});
 }
 
 /** The account's articles, the newest first. */

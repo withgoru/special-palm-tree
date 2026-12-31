@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { Tabs } from 'bits-ui';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -25,6 +26,8 @@
 		unsavePost
 	} from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { keep } from '#lib/reader/keep.js';
+	import { keptArticles, soon, watch } from '#lib/reader/store.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
 	import Plus from '~icons/iconoir/plus';
 
@@ -37,6 +40,9 @@
 		{ value: 'saved', label: m.filter_saved }
 	] as const;
 	const days = { today: m.group_today, yesterday: m.group_yesterday, earlier: m.group_earlier };
+
+	// From the layout: the account the server named.
+	let { data }: { data?: { account?: string } } = $props();
 
 	let filter = $state<Filter>('unread');
 	let feedId = $state<number>();
@@ -69,6 +75,73 @@
 	let deleting = $state<Item>();
 	let confirmingDelete = $state(false);
 	let afterDialog: HTMLElement | null = null;
+
+	// The Reader of this device: the id of each kept article by its address.
+	const kept = new SvelteMap<string, string>();
+	let keeping = $state<number>();
+	let keepErrors = $state<Record<number, string>>({});
+	let unsaved = $state<Record<number, string>>({});
+	let justKept = $state<number>();
+
+	async function readKept() {
+		const account = data?.account;
+		const found = account ? await soon(() => keptArticles(account), 2000) : undefined;
+		if (account !== data?.account) return;
+		kept.clear();
+		for (const [url, id] of found ?? []) kept.set(url, id);
+	}
+
+	$effect(() => {
+		void readKept();
+	});
+	onMount(() =>
+		watch((change) => {
+			if (change.account !== undefined && change.account !== data?.account) kept.clear();
+			else void readKept();
+		})
+	);
+
+	async function keepPost(item: Item) {
+		const account = data?.account;
+		if (!account) return;
+		const id = kept.get(item.url);
+		if (id !== undefined) {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
+			void goto(`${resolve('/reader')}?item=${encodeURIComponent(id)}`);
+			return;
+		}
+		delete unsaved[item.id];
+		// The server takes one at a time.
+		if (keeping !== undefined) {
+			keepErrors[item.id] = 'reader_busy';
+			return;
+		}
+		delete keepErrors[item.id];
+		justKept = undefined;
+		keeping = item.id;
+		const source = item.feed_id === null ? '' : item.source;
+		const result = await keep(fetch, account, {
+			id: item.id,
+			url: item.url,
+			title: item.title,
+			source
+		});
+		keeping = undefined;
+		if (!result.ok) {
+			if (signedOut(result.error)) return;
+			// The post is gone from the list.
+			if (result.error === 'not_found') void load(true);
+			else keepErrors[item.id] = result.error;
+			return;
+		}
+		kept.set(item.url, result.id);
+		justKept = item.id;
+		track('reader_save');
+		// Kept posts are also saved on the server, so that other devices can keep them again.
+		// The row of the list may have been replaced meanwhile.
+		const row = list?.items.find(({ id }) => id === item.id) ?? item;
+		if (row.saved_id === null) await bookmark(row, true);
+	}
 
 	// No feed and nothing saved.
 	const firstStart = $derived(feeds?.length === 0 && list?.has_saved === false);
@@ -318,8 +391,10 @@
 		(next ? document.getElementById(`item-${next.id}`) : heading)?.focus();
 	}
 
-	async function bookmark(item: Item) {
-		if (!list || bookmarking.includes(item.id)) return;
+	/** keptNow: saved because it was kept, so a failure is told as such. */
+	async function bookmark(item: Item, keptNow = false) {
+		// What was kept is saved also while the list is being read again.
+		if ((!list && !keptNow) || bookmarking.includes(item.id)) return;
 		bookmarking.push(item.id);
 		delete rowErrors[item.id];
 		notice = '';
@@ -331,7 +406,9 @@
 				item.saved_id = result.data.saved_id;
 				item.direct = result.data.direct;
 				if (list) list.has_saved = true;
-			} else failure(item, result.error);
+				delete unsaved[item.id];
+			} else if (keptNow && !signedOut(result.error)) unsaved[item.id] = result.error;
+			else failure(item, result.error);
 		} else {
 			// A row of the saved item itself, or a post that was saved from the feed.
 			const result = await (item.feed_id === null ? deleteSaved : unsavePost)(fetch, item.id);
@@ -530,6 +607,16 @@
 						ontoggle={() => change(item, !item.read)}
 						onsave={() => bookmark(item)}
 						ondelete={(opener) => askDelete(item, opener)}
+						reader={data?.account
+							? {
+									kept: kept.has(item.url),
+									keeping: keeping === item.id,
+									error: keepErrors[item.id],
+									unsaved: unsaved[item.id],
+									done: justKept === item.id
+								}
+							: undefined}
+						onkeep={() => keepPost(item)}
 					/>
 				{/each}
 			</ul>

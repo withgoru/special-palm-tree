@@ -16,6 +16,8 @@ type Events = {
 	notify_toggle: { state: 'on' | 'off' };
 	webhook_save: undefined;
 	webhook_remove: undefined;
+	reader_save: undefined;
+	reader_open: undefined;
 };
 
 declare global {

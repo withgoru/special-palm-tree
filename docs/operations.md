@@ -163,7 +163,7 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 3. GA4 관리: Google 신호 데이터와 사용자 제공 데이터 수집을 끄고, 데이터 보관 기간을 정한다(개인정보 안내는 "최대 14개월").
 4. GTM 변수: 데이터 영역 변수 `page_location`, `item_type`, `state`.
 5. GTM의 Google 태그(트리거: Initialization - All Pages): 구성 매개변수 `send_page_view` = `false`, `page_location` = `{{page_location 변수}}`, `page_referrer` = 빈 값. 이벤트 설정에도 같은 `page_location`을 넣어 모든 이벤트가 쿼리 없는 주소를 보내게 한다.
-6. GTM의 GA4 이벤트 태그: 맞춤 이벤트 트리거(정규식 `^(page_view|login|feed_subscribe|feed_unsubscribe|item_open|item_save|item_unsave|url_save|notify_toggle|webhook_save|webhook_remove)$`), 이벤트 이름 `{{Event}}`, 매개변수 `page_location`, `item_type`, `state`. 클릭·양식 트리거, Custom HTML, Custom JavaScript 변수는 쓰지 않는다(뒤의 둘은 CSP에 막힌다). 게시한다.
+6. GTM의 GA4 이벤트 태그: 맞춤 이벤트 트리거(정규식 `^(page_view|login|feed_subscribe|feed_unsubscribe|item_open|item_save|item_unsave|url_save|notify_toggle|webhook_save|webhook_remove|reader_save|reader_open)$`), 이벤트 이름 `{{Event}}`, 매개변수 `page_location`, `item_type`, `state`. 클릭·양식 트리거, Custom HTML, Custom JavaScript 변수는 쓰지 않는다(뒤의 둘은 CSP에 막힌다). 게시한다.
 7. VM에 ID를 넣고 API만 다시 시작한다. 화면을 다시 빌드할 필요가 없다.
 
    ```bash
