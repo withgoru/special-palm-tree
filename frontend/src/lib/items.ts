@@ -63,9 +63,18 @@ export function markAllRead(
 	return call<unknown>(fetcher, '/api/items/read-all', () => true, json('POST', body));
 }
 
-export function saveUrl(fetcher: Fetch, url: string) {
+/** notify false: nothing is sent to Discord. */
+export function saveUrl(fetcher: Fetch, url: string, notify = true) {
 	const isItem = (data: unknown) => typeof (data as Item | null)?.id === 'number';
-	return call<Item>(fetcher, '/api/items', isItem, json('POST', { url }));
+	const body = notify ? { url } : { url, notify };
+	return call<Item>(fetcher, '/api/items', isItem, json('POST', body));
+}
+
+/** The saved item that an already_saved answer names. */
+export function alreadySaved(result: Awaited<ReturnType<typeof saveUrl>>) {
+	if (result.ok || result.error !== 'already_saved') return undefined;
+	const { id, url } = result.details ?? {};
+	return typeof id === 'number' && typeof url === 'string' ? { id, url } : undefined;
 }
 
 export function savePost(fetcher: Fetch, id: number) {

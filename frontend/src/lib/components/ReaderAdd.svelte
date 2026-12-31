@@ -1,0 +1,254 @@
+<!--
+	A link put into the Reader: it is saved on the server first, and kept on this device only when
+	its button is pressed. A failure to keep leaves it saved.
+-->
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { track } from '#lib/analytics.svelte.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { alreadySaved, saveProblem, saveUrl, webUrl } from '#lib/items.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { keep, keepProblem } from '#lib/reader/keep.js';
+	import { keptArticles, soon, watch } from '#lib/reader/store.js';
+
+	let {
+		account,
+		offline
+	}: {
+		/** Of this device's articles. Undefined: none is known, nothing can be kept. */
+		account?: string;
+		offline: boolean;
+	} = $props();
+
+	interface Link {
+		id: number;
+		/** As the server stores it. */
+		url: string;
+		/** Empty if only the address is known. */
+		title: string;
+	}
+
+	let address = $state('');
+	let saving = $state(false);
+	let problem = $state<string>();
+	let notice = $state('');
+	let links = $state<Link[]>([]);
+	let input = $state<HTMLInputElement | null>(null);
+	// The id of each kept article by its address.
+	const kept = new SvelteMap<string, string>();
+	let keeping = $state<number>();
+	let errors = $state<Record<number, string>>({});
+	let justKept = $state<number>();
+
+	const rows = $derived(
+		links.map((link) => ({ link, title: link.title || link.url, done: kept.has(link.url) }))
+	);
+
+	async function readKept() {
+		const asked = account;
+		const found = asked ? await soon(() => keptArticles(asked), 2000) : undefined;
+		if (asked !== account) return;
+		kept.clear();
+		for (const [url, id] of found ?? []) kept.set(url, id);
+	}
+
+	/** Signed out or another account: the links were that of the one before. */
+	function clear() {
+		links = [];
+		errors = {};
+		address = notice = '';
+		problem = undefined;
+		kept.clear();
+	}
+
+	// The account these links belong to. One that only appears takes nothing away.
+	let owner: string | undefined;
+	$effect(() => {
+		if (owner !== undefined && account !== owner) clear();
+		owner = account;
+		void readKept();
+	});
+
+	onMount(() =>
+		watch((change) => {
+			if (change.account !== undefined && change.account !== account) clear();
+			else void readKept();
+		})
+	);
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving || offline) return;
+		notice = '';
+		const url = address.trim();
+		if (!url) {
+			problem = 'blocked_url';
+			input?.focus();
+			return;
+		}
+		saving = true;
+		problem = undefined;
+		const asked = account;
+		const result = await saveUrl(fetch, url, false);
+		saving = false;
+		if (asked !== account) return;
+		const found = alreadySaved(result);
+		let link: Link;
+		if (result.ok) {
+			track('url_save');
+			const { id, url, title } = result.data;
+			link = { id, url, title: title === url ? '' : title };
+			notice = m.url_saved();
+		} else if (found) {
+			link = { ...found, title: '' };
+			notice = saveProblem('already_saved');
+		} else {
+			if (result.error === 'unauthorized') return void goto(resolve('/login'));
+			problem = result.error;
+			await tick();
+			input?.focus();
+			return;
+		}
+		address = '';
+		// A title that is known already stays.
+		const before = links.find((each) => each.id === link.id);
+		links = [
+			{ ...link, title: link.title || before?.title || '' },
+			...links.filter((each) => each !== before)
+		];
+	}
+
+	async function keepLink(link: Link) {
+		const asked = account;
+		if (!asked || offline) return;
+		const id = kept.get(link.url);
+		if (id !== undefined) {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
+			void goto(`${resolve('/reader')}?item=${encodeURIComponent(id)}`);
+			return;
+		}
+		// The server takes one at a time.
+		if (keeping !== undefined) {
+			errors[link.id] = 'reader_busy';
+			return;
+		}
+		delete errors[link.id];
+		justKept = undefined;
+		keeping = link.id;
+		const result = await keep(fetch, asked, { ...link, source: '' });
+		keeping = undefined;
+		if (asked !== account) return;
+		if (!result.ok) {
+			if (result.error === 'unauthorized') void goto(resolve('/login'));
+			else errors[link.id] = result.error;
+			return;
+		}
+		kept.set(link.url, result.id);
+		justKept = link.id;
+		track('reader_save');
+	}
+</script>
+
+<form class="mt-3 flex flex-col gap-1" novalidate onsubmit={save}>
+	<label for="reader-address">{m.url_label()}</label>
+	<div class="flex flex-wrap gap-2">
+		<div class="min-w-[min(100%,14rem)] flex-1">
+			<Input
+				bind:ref={input}
+				bind:value={address}
+				id="reader-address"
+				type="url"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				enterkeyhint="send"
+				required
+				disabled={offline}
+				readonly={saving}
+				class="disabled:opacity-50"
+				aria-invalid={problem !== undefined}
+				aria-describedby={offline
+					? 'reader-add-offline'
+					: problem === undefined
+						? undefined
+						: 'reader-address-error'}
+				oninput={() => (problem = undefined)}
+			/>
+		</div>
+		<Button
+			type="submit"
+			class="min-h-11 flex-auto px-4 text-base sm:flex-none"
+			disabled={saving || offline}
+		>
+			{problem === '' ? m.retry() : m.url_submit()}
+		</Button>
+	</div>
+	<div aria-live="polite">
+		{#if offline}
+			<p id="reader-add-offline" class="text-muted-foreground text-sm">{m.reader_add_offline()}</p>
+		{:else if saving}
+			<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
+		{:else if problem !== undefined}
+			<p id="reader-address-error" class="text-destructive text-sm">{saveProblem(problem)}</p>
+		{/if}
+	</div>
+</form>
+<p class="text-muted-foreground text-sm" role="status">{notice}</p>
+
+{#if links.length}
+	<h2 id="reader-added" class="text-muted-foreground mt-1 text-[0.8125rem]">
+		{m.reader_add_list()}
+	</h2>
+	<ul class="mb-4 flex flex-col gap-1" aria-labelledby="reader-added">
+		{#each rows as { link, title, done } (link.id)}
+			<li class="py-1">
+				<bdi class="font-heading block text-[0.9375rem] font-semibold [overflow-wrap:anywhere]">
+					{title}
+				</bdi>
+				<div class="flex flex-wrap items-center gap-x-2">
+					<span class="text-muted-foreground text-sm">{m.filter_saved()}</span>
+					{#if account}
+						<!-- One button in every state, so that it keeps the focus. -->
+						<Button
+							variant="ghost"
+							class="text-primary min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline aria-disabled:opacity-50 dark:hover:bg-transparent"
+							aria-label={keeping === link.id
+								? m.reader_keeping_of({ title })
+								: done
+									? m.reader_kept_of({ title })
+									: m.reader_keep_of({ title })}
+							aria-disabled={keeping === link.id || (offline && !done)}
+							onclick={() => keeping !== link.id && keepLink(link)}
+						>
+							{keeping === link.id ? m.reader_keeping() : done ? m.reader_kept() : m.reader_keep()}
+						</Button>
+					{/if}
+				</div>
+				<div aria-live="polite">
+					{#if errors[link.id] !== undefined}
+						<p class="text-destructive text-sm">{keepProblem(errors[link.id])}</p>
+						{#if webUrl(link.url)}
+							<!-- The page's own address, not a route of this app. -->
+							<!-- eslint-disable svelte/no-navigation-without-resolve -->
+							<a
+								href={webUrl(link.url)}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="text-primary flex min-h-11 w-fit items-center text-sm underline"
+							>
+								{m.reader_original()}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						{/if}
+					{:else if justKept === link.id}
+						<p class="sr-only">{m.reader_kept_done()}</p>
+					{/if}
+				</div>
+			</li>
+		{/each}
+	</ul>
+{/if}

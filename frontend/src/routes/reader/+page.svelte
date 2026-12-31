@@ -1,11 +1,12 @@
 <!-- What is kept on this device: the list, and with ?item= one article. Opens without the server. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { track } from '#lib/analytics.svelte.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import ReaderAdd from '#lib/components/ReaderAdd.svelte';
 	import ReaderArticle from '#lib/components/ReaderArticle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { timeText } from '#lib/feeds.js';
@@ -23,8 +24,12 @@
 	} from '#lib/reader/store.js';
 	import Trash from '~icons/iconoir/trash';
 
-	// From the layout: the account the server named, or the last one when it gives no answer.
-	let { data }: { data?: { account?: string } } = $props();
+	// From the layout: the account the server named, or the last one when it gives no answer, and
+	// whether it gave none.
+	let { data }: { data?: { account?: string; offlineReader?: boolean } } = $props();
+
+	let connected = $state(true);
+	const offline = $derived(!connected || !!data?.offlineReader);
 
 	// Undefined while it is read. Of one article or of all, as the address says.
 	let articles = $state<Stored[]>();
@@ -84,6 +89,21 @@
 		// "Deleted" stays on the list it was said on, not under the next article's title.
 		if (id !== null) notice = '';
 		void read(account, id);
+	});
+
+	onMount(() => {
+		const follow = () => {
+			connected = navigator.onLine;
+			// The server gave no answer when the screen was opened: ask again.
+			if (connected && data?.offlineReader) void invalidateAll();
+		};
+		connected = navigator.onLine;
+		addEventListener('online', follow);
+		addEventListener('offline', follow);
+		return () => {
+			removeEventListener('online', follow);
+			removeEventListener('offline', follow);
+		};
 	});
 
 	onMount(() =>
@@ -147,6 +167,11 @@
 		{article ? article.title || article.url : m.nav_reader()}
 	</h1>
 {/if}
+
+<!-- Hidden beside an article, not removed: what was added stays for the way back. -->
+<div hidden={item !== null}>
+	<ReaderAdd account={data?.account} {offline} />
+</div>
 
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>
 {#if failed}

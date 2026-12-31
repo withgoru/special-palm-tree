@@ -20,10 +20,14 @@ CHALLENGE_COOKIE = "__Host-challenge"
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str) -> None:
+    def __init__(
+        self, status: int, code: str, details: dict[str, int | str] | None = None
+    ) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
+        # Further fields of the answer, next to "error".
+        self.details = details
 
 
 @dataclass(frozen=True)

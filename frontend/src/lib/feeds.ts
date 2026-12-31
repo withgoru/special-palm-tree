@@ -14,8 +14,12 @@ export interface Feed {
 	notify: boolean;
 }
 
-/** error is the code of the API, or '' when there was no usable answer. */
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+/**
+ * error is the code of the API, or '' when there was no usable answer. details: what else the
+ * API said with it.
+ */
+export type Result<T> =
+	{ ok: true; data: T } | { ok: false; error: string; details?: Record<string, unknown> };
 
 export async function call<T>(
 	fetcher: Fetch,
@@ -30,8 +34,12 @@ export async function call<T>(
 		if (response.ok) {
 			return valid(data) ? { ok: true, data: data as T } : { ok: false, error: '' };
 		}
-		const error = (data as { error?: unknown } | null)?.error;
-		return { ok: false, error: typeof error === 'string' ? error : '' };
+		const { error, ...details } = (data ?? {}) as Record<string, unknown>;
+		return {
+			ok: false,
+			error: typeof error === 'string' ? error : '',
+			...(Object.keys(details).length > 0 && { details })
+		};
 	} catch {
 		return { ok: false, error: '' };
 	}

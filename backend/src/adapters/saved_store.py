@@ -56,8 +56,12 @@ def _check_limit(con: sqlite3.Connection, user_id: int) -> None:
 
 
 def _check_new(con: sqlite3.Connection, user_id: int, key: str) -> None:
-    if saved_by_key(con, user_id, [key]):
-        raise Refused("already_saved")
+    if found := saved_by_key(con, user_id, [key]).get(key):
+        # The stored address: a copy of a post keeps that of the post.
+        (url,) = con.execute(
+            "SELECT url FROM items WHERE id = ?", (found.id,)
+        ).fetchone()
+        raise Refused("already_saved", {"id": found.id, "url": url})
     _check_limit(con, user_id)
 
 
@@ -79,9 +83,14 @@ def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> No
 
 
 def add_url(
-    con: sqlite3.Connection, user_id: int, address: str, title: str, now: int
+    con: sqlite3.Connection,
+    user_id: int,
+    address: str,
+    title: str,
+    now: int,
+    notify: bool = True,
 ) -> int:
-    """Store a direct save, with its delivery in the same transaction."""
+    """Store a direct save, with its delivery, if wanted, in the same transaction."""
     key = saved_key(address)
     with write(con):
         _check_new(con, user_id, key)
@@ -90,7 +99,8 @@ def add_url(
             "VALUES (?, ?, ?, ?, ?) RETURNING id",
             (user_id, key, address, title, now),
         ).fetchall()
-        queue_saved(con, user_id, item_id, now)
+        if notify:
+            queue_saved(con, user_id, item_id, now)
     return item_id
 
 

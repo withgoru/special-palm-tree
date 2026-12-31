@@ -66,8 +66,10 @@ def health(ctx: Ctx) -> PlainTextResponse:
     return _freshness(ctx, last_collected, STALE_AFTER)
 
 
-def _error(status: int, code: str) -> JSONResponse:
-    return JSONResponse({"error": code}, status_code=status)
+def _error(
+    status: int, code: str, details: dict[str, int | str] | None = None
+) -> JSONResponse:
+    return JSONResponse({"error": code, **(details or {})}, status_code=status)
 
 
 def _clock() -> int:
@@ -96,7 +98,7 @@ def create_app(
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, error: ApiError) -> JSONResponse:
-        return _error(error.status, error.code)
+        return _error(error.status, error.code, error.details)
 
     # The default response repeats the input, which holds addresses and codes.
     @app.exception_handler(RequestValidationError)
