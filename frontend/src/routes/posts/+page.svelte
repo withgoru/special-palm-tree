@@ -669,7 +669,9 @@
 				{/each}
 			</Tabs.List>
 			{#if feeds && filter !== 'saved'}
-				<div class="wide:w-auto flex w-full max-w-full flex-wrap items-center gap-x-2">
+				<div
+					class="wide:w-auto flex w-full max-w-full flex-wrap items-center gap-x-2 wide:flex-nowrap"
+				>
 					<label for="feed-select" class="shrink-0">{m.feed_select_label()}</label>
 					<select
 						id="feed-select"
