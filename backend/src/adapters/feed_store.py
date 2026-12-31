@@ -17,7 +17,11 @@ COLLECTED_AT = "collected_at"
 
 
 class Refused(Exception):
-    """The message is the error code of the API."""
+    """The message is the error code of the API; details go with it in the answer."""
+
+    def __init__(self, code: str, details: dict[str, int | str] | None = None):
+        super().__init__(code)
+        self.details = details
 
 
 @dataclass(frozen=True)

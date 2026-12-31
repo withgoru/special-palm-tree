@@ -171,7 +171,7 @@ docs/
 
 ### URL 저장
 - 저장할 때 페이지 제목을 가져온다. 실패하면 URL을 제목으로 쓴다.
-- 저장한 URL도 저장한 사용자의 Discord로 보낸다.
+- 저장한 URL도 저장한 사용자의 Discord로 보낸다. `notify: false`(Reader에서 넣은 링크)면 전송 대기를 만들지 않는다.
 - 주소는 수집과 같은 검사를 거쳐 정규화한다. `#` 뒤는 남긴다(글을 가리킬 수 있다). 허용하지 않는 주소는 `blocked_url`로 거부하고 저장하지 않는다(해석 결과나 리다이렉트 대상이 공인 주소가 아닌 경우 포함).
 - 제목은 요청 안에서 한 번 가져온 HTML의 `<title>`이다(시간·크기·리다이렉트 한도는 수집과 같다). 한 사용자의 가져오기는 한 번에 하나만 돌린다(`save_busy`). 시간당 한도는 가져오기 전에 기록하며 실패한 시도도 센다. 저장한 주소는 로그에 남기지 않는다.
 
@@ -210,6 +210,7 @@ docs/
 
 **담기와 읽기 화면(issue #74):**
 - 글 목록의 "Reader에 담기"는 중계 → 추출 → 기기 저장 순서이며, 성공하면 저장(북마크)도 한다. 저장 500개가 차서 북마크가 실패해도 담은 글은 남고 그 사실을 알린다. 서버가 사용자당 1건만 받으므로 화면도 한 번에 하나만 담는다.
+- `/reader`의 링크 입력(issue #75)은 `POST /api/items`(`notify: false`)로 저장만 하고 "Reader에 담기" 버튼이 있는 항목을 보여준다. 누르면 위와 같이 담는다(자동으로 받지 않는다). 이미 저장한 주소는 `409`의 `id`·`url`로 담는다. 담기가 실패해도 저장은 남는다. 항목 목록은 화면을 벗어나면 사라지며, 저장한 글은 `/posts`의 "저장"에서도 담을 수 있다. 오프라인에서는 입력을 비활성화한다.
 - account당 200개까지다. 차면 가져오기 전에 거절하고(저장 transaction에서도 확인) 자동으로 지우지 않는다. 담은 뒤 `navigator.storage.persist()`를 부른다(거절될 수 있다).
 - 사이트가 `401`·`403`·`451`로 답하면 "담기를 막고 있다"고 알리고 원문 링크를 준다. 차단을 우회하지 않는다. 오류 코드는 보여주지 않는다.
 - `/reader`는 목록(개수와 대략의 크기, 개별·전체 삭제), `/reader?item=<기기 내부 id>`는 글 하나다. 주소와 문서 제목(`<title>`)에는 글의 주소나 제목을 넣지 않는다(사용 통계가 읽는다). 본문은 텍스트로만 그린다(`{@html}` 금지).
@@ -234,7 +235,7 @@ docs/
 | `GET /api/config` | 로그인 없음. `{"gtm_id"}`(설정 `GTM_ID`가 `^GTM-[A-Z0-9]+$`일 때만 그 값, 아니면 `null`). 공개 값만 돌려준다 |
 | `GET /api/health/backup` | 로그인 없음. 마지막 백업 업로드 성공이 36시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
 | `PATCH /api/items/{id}` | 읽음 상태 |
-| `POST /api/items`, `DELETE /api/items/{id}` | URL 저장, 삭제(내 저장 URL과 복사본만) |
+| `POST /api/items`, `DELETE /api/items/{id}` | URL 저장(`{"url", "notify"}`, `notify`는 기본 `true`), 삭제(내 저장 URL과 복사본만) |
 
 - `DELETE /api/me`(`{"confirm"}`)는 확인 문구가 `delete my account` 또는 `계정 삭제`일 때만 3절의 대상을 한 트랜잭션으로 지우고 세션 쿠키를 지운다. 앞뒤 공백, 영문 대소문자, 한글 조합 방식(NFC)은 가리지 않으며, 화면 언어가 계정의 `locale`과 다를 수 있어 두 문구를 모두 받는다. 오류: `400 invalid_request`(본문 없음), `400 confirmation_mismatch`. 삭제와 겹쳐 이미 시작한 Discord 전송 한 건은 도착할 수 있다.
 - `GET /api/me`는 `account`(4절 "Reader"), `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
@@ -243,7 +244,7 @@ docs/
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
 - `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`, `saved_id`(같은 URL의 내 저장 항목, 없으면 `null`), `direct`(그 항목이 복사본이 아님)다. 저장 항목은 `feed_id`가 `null`이고 `source`가 비어 있다. 모든 페이지에 `has_saved`(저장 항목이 있는지)를 함께 준다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `filter=saved`는 `feed_id`를 무시한다. `feed_id`를 고르면 그 피드의 글만 보인다.
-- `POST /api/items`(`{"url"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`·`save_busy`.
+- `POST /api/items`(`{"url", "notify"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`·`save_busy`. `already_saved`는 기존 저장 항목의 `id`와 저장된 `url`을 함께 준다(`{"error", "id", "url"}`).
 - 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
 
 ## 6. 제약 조건

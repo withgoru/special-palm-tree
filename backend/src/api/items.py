@@ -63,11 +63,13 @@ class ReadAll(BaseModel):
 
 class NewSave(BaseModel):
     url: Annotated[str, Field(min_length=1, max_length=MAX_URL)]
+    # False: nothing is sent to Discord (a link put into the Reader).
+    notify: StrictBool = True
 
 
 def _refused(error: Refused) -> ApiError:
     code = str(error)
-    return ApiError(_STATUS[code], code)
+    return ApiError(_STATUS[code], code, error.details)
 
 
 def _with_db[T](ctx: Context, work: Callable[[Connection], T]) -> T:
@@ -138,7 +140,9 @@ async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
         title = title or address[:MAX_TITLE]
         now = ctx.now()
         item_id = await run_in_threadpool(
-            _with_db, ctx, lambda con: add_url(con, user.id, address, title, now)
+            _with_db,
+            ctx,
+            lambda con: add_url(con, user.id, address, title, now, body.notify),
         )
     except Refused as error:
         raise _refused(error) from None

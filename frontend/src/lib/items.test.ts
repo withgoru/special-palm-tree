@@ -6,6 +6,7 @@ import {
 	listItems,
 	markAllRead,
 	savePost,
+	alreadySaved,
 	saveProblem,
 	saveUrl,
 	setRead,
@@ -55,6 +56,27 @@ describe('item calls', () => {
 			['/api/items/5/save', 'DELETE'],
 			['/api/items/6', 'DELETE']
 		]);
+	});
+
+	it('asks for no Discord message only when told so', async () => {
+		const fetcher = answer(201, { id: 1 });
+
+		await saveUrl(fetcher, 'https://example.com');
+		await saveUrl(fetcher, 'https://example.com', false);
+
+		expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+			{ url: 'https://example.com' },
+			{ url: 'https://example.com', notify: false }
+		]);
+	});
+
+	it('names the item of an address that is saved already', async () => {
+		const url = 'https://example.com/';
+		const saved = { error: 'already_saved', id: 4, url };
+
+		expect(alreadySaved(await saveUrl(answer(409, saved), url))).toEqual({ id: 4, url });
+		expect(alreadySaved(await saveUrl(answer(409, { error: 'save_limit' }), url))).toBeUndefined();
+		expect(alreadySaved(await saveUrl(answer(201, { id: 4 }), url))).toBeUndefined();
 	});
 
 	it('explains errors without their codes', () => {

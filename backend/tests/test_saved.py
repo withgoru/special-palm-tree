@@ -18,7 +18,7 @@ from adapters.webhook_crypto import encrypt
 from api.deps import Context
 from core.feed import FeedError
 from core.fetch import Page
-from core.saved import MAX_SAVED, SAVES_PER_HOUR, page_title
+from core.saved import MAX_SAVED, SAVES_PER_HOUR, page_title, saved_key
 
 URL = "https://example.com/post"
 KEY = bytes(32)
@@ -358,3 +358,61 @@ def test_page_title(data: bytes, title: str) -> None:
 def test_an_overlong_host_is_refused_before_encoding() -> None:
     with pytest.raises(ValueError, match="forbidden host"):
         parse_url(f"https://{'a' * 254}.com/", None)
+
+
+def test_notify_false_queues_nothing(world: World) -> None:
+    client = world.client()
+    connect_discord(world)
+
+    response = client.post("/api/items", json={"url": URL, "notify": False})
+
+    assert response.status_code == 201, response.text
+    assert world.sql("SELECT count(*) FROM deliveries") == [(0,)]
+    assert sent(world) == []
+
+
+@pytest.mark.parametrize("notify", ["false", 0, None])
+def test_notify_must_be_a_boolean(world: World, notify: object) -> None:
+    response = world.client().post("/api/items", json={"url": URL, "notify": notify})
+
+    assert code_of(response) == (400, "invalid_request")
+
+
+def test_a_saved_address_answers_with_its_item(world: World) -> None:
+    client = world.client()
+    saved = save(client).json()["id"]
+
+    response = save(client, "HTTPS://Example.com:443/post")
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "already_saved", "id": saved, "url": URL}
+
+
+def test_a_saved_post_answers_with_the_address_of_the_post(world: World) -> None:
+    client = world.client()
+    post = item(world, feed(world, 1), "Post")
+    stored = "HTTPS://Example.com:443/post"
+    world.sql("UPDATE items SET url = ? WHERE id = ?", stored, post)
+    copy = client.post(f"/api/items/{post}/save").json()["saved_id"]
+
+    assert save(client).json() == {"error": "already_saved", "id": copy, "url": stored}
+
+
+def test_the_addition_answers_with_the_item_saved_meanwhile(world: World) -> None:
+    async def fetch(url: str) -> Page:
+        world.sql(
+            "INSERT INTO items (id, owner_id, dedupe_key, url) VALUES (70, 1, ?, ?)",
+            saved_key(url),
+            url,
+        )
+        return Page(url, b"")
+
+    response = save(world.client(fetch=fetch))
+
+    assert response.json() == {"error": "already_saved", "id": 70, "url": URL}
+
+
+def test_another_users_item_is_not_named(world: World) -> None:
+    assert save(world.client(2)).status_code == 201
+
+    assert save(world.client()).status_code == 201
