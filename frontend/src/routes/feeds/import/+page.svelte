@@ -306,7 +306,11 @@
 									onchange={(event) =>
 										event.currentTarget.checked ? marked.add(feed.id) : marked.delete(feed.id)}
 								/>
-								<span class="min-w-0"><bdi>{m.opml_remove_choice({ name: name(feed) })}</bdi></span>
+								<span class="min-w-0">
+									<bdi>{m.opml_remove_choice({ name: name(feed) })}</bdi>
+									<!-- Two feeds can have one title: the address tells them apart. -->
+									<bdi class="text-muted-foreground block text-sm">{feed.url}</bdi>
+								</span>
 							</label>
 						</li>
 					{/each}
@@ -440,7 +444,10 @@
 		<p class="text-sm">{m.opml_confirm_remove()}</p>
 		<ul class="list-disc pl-5 text-sm font-bold [overflow-wrap:anywhere]">
 			{#each toRemove as feed (feed.id)}
-				<li><bdi>{name(feed)}</bdi></li>
+				<li>
+					<bdi>{name(feed)}</bdi>
+					<bdi class="text-muted-foreground block font-normal">{feed.url}</bdi>
+				</li>
 			{/each}
 		</ul>
 		<p class="text-sm">{m.opml_confirm_loss()}</p>
