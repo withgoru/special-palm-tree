@@ -249,7 +249,7 @@
 		</div>
 	</div>
 	<!-- One group, which goes below the text when large text leaves no room beside it. -->
-	<div class="-mr-3 ml-auto flex items-start gap-2">
+	<div class="-mr-3 ml-auto flex flex-wrap items-start justify-end gap-2">
 		<Button
 			variant="ghost"
 			size="icon-lg"
