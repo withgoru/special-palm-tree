@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from adapters.config import Settings, load_settings
 from adapters.db import connect
 from adapters.feed_store import last_backed_up, last_collected
-from adapters.http import fetch_page
+from adapters.http import Resolve, fetch_page, resolve_host
 from adapters.services import Post, post
 from api import auth, feeds, items, me, reader
 from api.deps import ApiError, Context, Ctx
@@ -81,10 +81,11 @@ def create_app(
     send: Post = post,
     now: Callable[[], int] = _clock,
     fetch: LinkFetch | None = None,
+    resolve: Resolve = resolve_host,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     fetch = fetch or partial(fetch_page, service_domain=settings.service_domain)
-    app.state.context = Context(settings, send, now, fetch)
+    app.state.context = Context(settings, send, now, fetch, resolve)
 
     @app.middleware("http")
     async def check_origin(

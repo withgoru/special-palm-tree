@@ -36,7 +36,7 @@
 ```text
 브라우저 ─ Caddy(HTTPS, 정적 화면) ─ uvicorn(FastAPI, /api) ─ SQLite
                                         └─ Resend (로그인 코드)
-systemd timer(1분) ─ 작업 프로세스(수집 → 저장 → 전송) ─ RSS 사이트, Discord webhook
+systemd timer(1분) ─ 작업 프로세스(링크 읽기 → 전송 → 수집) ─ RSS 사이트, Discord webhook
 ```
 
 이 문서에서 "cron"은 systemd timer가 돌리는 주기 작업을 뜻한다.
@@ -77,14 +77,14 @@ docs/
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
 | `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique, `notify`(기본 1) |
-| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id`, `is_link`(직접 넣은 주소) |
+| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id`, `is_link`(직접 넣은 주소), `pending_notify`(NULL이 아니면 아직 읽지 않은 링크, 값은 전송 여부), `pending_tries` |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
 
 - 시각은 모두 unix 초(UTC) 정수다. 실제 제약과 인덱스는 `backend/migrations/`가 기준이다. 계정, 피드, 글의 ID는 다시 쓰지 않는다(`AUTOINCREMENT`).
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
 - 블로그 주소를 옮기면 `guid`가 함께 바뀌어 지난 글이 모두 새 글이 된다(issue #86). 그래서 새 글이라도 발행일이 7일보다 오래되면 목록에만 넣고 보내지 않는다. 받은 글 중 이미 아는 것이 하나도 없으면 구독 직후처럼 최근 5개까지만 보낸다.
-- 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다. 저장 URL은 `utm_*`, `igsh`, `igshid`, `fbclid`, `gclid`를 빼고 저장하며 네이버 블로그 글은 `https://blog.naver.com/{id}/{logNo}`로 통일한다. 글의 '저장됨' 판정도 같은 형태로 비교한다.
+- 저장 URL은 `dedupe_key`에 입력해 정규화한 URL의 해시를 넣고(작업에서 `url`이 글 주소로 바뀌어도 키는 그대로다), `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다. 저장 URL은 `utm_*`, `igsh`, `igshid`, `fbclid`, `gclid`를 빼고 저장하며 네이버 블로그 글은 `https://blog.naver.com/{id}/{logNo}`로 통일한다. 글의 '저장됨' 판정도 같은 형태로 비교한다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
 - 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표와 ID 카운터(`sqlite_sequence`)를 내보내고, 복구 뒤 둘을 되돌려 넣고 해당 계정을 다시 삭제한다([operations.md](operations.md) "복구").
@@ -157,7 +157,7 @@ docs/
 **실행:** 시작할 때 목록을 다시 읽는다. 요청은 한 번에 하나다. 빈자리가 있으면 추가하고, 없으면 고른 구독 1개를 해지한 뒤 1개를 추가한다. 추가가 실패하면 그 자리는 다음 항목이 쓴다. 해지가 실패하면 그 자리에는 추가하지 않고 다음에 고른 해지를 시도한다. `rate_limited`, `feed_limit_user`, `feed_limit_total`, 401이면 멈춘다. 응답을 받지 못하면 목록을 다시 읽어 결과를 판단하고, 목록도 못 읽으면 멈춘다. 중단 버튼과 화면 벗어나기(경고 후)는 진행 중인 "해지 + 추가" 한 쌍을 마친 뒤 멈춘다. 자동 복구는 없고, 해지한 항목에 "다시 구독"을 둔다. 고른 해지라도 자리가 필요 없으면 하지 않는다.
 
 ### 주기 수집
-- 작업은 **전송을 먼저** 하고 수집한다. 수집이 중단돼도 전송은 실행된다. 앞 실행이 끝나지 않았으면 새로 시작하지 않는다.
+- 작업은 새 링크를 먼저 읽고(한 실행에 5개), 그다음 **전송하고** 수집한다. 수집이 중단돼도 전송은 실행된다. 앞 실행이 끝나지 않았으면 새로 시작하지 않는다.
 - 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌리고 `last_success_at`을 기록한다(`304`도 성공이다). 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
 - cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
 - `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
@@ -183,11 +183,12 @@ docs/
 - 전송은 "최소 1회"라서, 드물게 중복될 수 있다(Discord가 받은 뒤 결과를 기록하기 전에 종료되거나 응답을 받지 못한 경우).
 
 ### URL 저장
-- 저장할 때 페이지의 제목과 설명을 가져온다. 실패하면 URL을 제목으로 쓴다.
-- `naver.com` 페이지는 리다이렉트 매 단계의 요청 전에 확인해 요청하지 않는다. 블로그 글은 `rss.blog.naver.com/{id}.xml`에서 `logNo`가 같은 글의 제목과 요약을 쓰고, 없거나 그 밖의 네이버 주소면 주소만 저장한다. 단축 주소가 블로그 글로 이어지면 글 주소로 저장한다(issue #92).
+- 저장할 때는 주소만 저장하고(제목은 주소) 바로 응답한다. 다음 작업 실행이 제목과 설명을 채운 뒤 Discord 전송을 대기열에 넣는다. 읽기는 한 번만 시도하고, 실패하거나 도중에 종료되면 주소로 보낸다(issue #94).
+- `naver.com` 페이지는 리다이렉트 매 단계의 요청 전에 확인해 요청하지 않는다. 블로그 글은 `rss.blog.naver.com/{id}.xml`에서 `logNo`가 같은 글의 제목과 요약을 쓰고, 없거나 그 밖의 네이버 주소면 주소만 저장한다. 단축 주소가 블로그 글로 이어지면 글 주소로 저장한다(issue #92). 그 글 주소가 이미 저장돼 있으면 단축 주소를 그대로 둔다.
 - 저장한 URL도 저장한 사용자의 Discord로 보낸다. `notify: false`(Reader에서 넣은 링크)면 전송 대기를 만들지 않는다.
-- 주소는 수집과 같은 검사를 거쳐 정규화한다. `#` 뒤는 남긴다(글을 가리킬 수 있다). 허용하지 않는 주소는 `blocked_url`로 거부하고 저장하지 않는다(해석 결과나 리다이렉트 대상이 공인 주소가 아닌 경우 포함).
-- 제목은 `og:title`, 없으면 `<title>`이고, 설명은 `og:description`, 없으면 `description`이며 `summary`(1,000자)에 둔다. 요청 안에서 가져오고 `<head>` 끝이나 1MB까지만 읽는다(시간·리다이렉트 한도는 수집과 같다). 한 사용자의 가져오기는 한 번에 하나만 돌린다(`save_busy`). 시간당 한도는 가져오기 전에 기록하며 실패한 시도도 센다. 저장한 주소는 로그에 남기지 않는다.
+- 주소는 수집과 같은 검사를 거쳐 정규화한다. `#` 뒤는 남긴다(글을 가리킬 수 있다). 허용하지 않는 주소는 `blocked_url`로 거부하고 저장하지 않는다(이름 해석 결과가 2초 안에 왔고 공인 주소가 아닌 경우 포함). 리다이렉트 대상이 공인 주소가 아니면 작업에서 요청하지 않고 주소만으로 저장·전송한다.
+- 제목은 `og:title`, 없으면 `<title>`이고, 설명은 `og:description`, 없으면 `description`이며 `summary`(1,000자)에 둔다. 작업에서 가져오고 `<head>` 끝이나 1MB까지만 읽는다(시간·리다이렉트 한도는 수집과 같다). 한 실행에 5개를 사용자가 번갈아 읽는다. 시간당 한도는 저장 요청 때 기록하며 거부된 시도도 센다. 저장한 주소는 로그에 남기지 않는다.
+- Discord에 보내는 저장 URL의 embed footer는 `저장`/`Saved`다.
 
 ### 피드 글 저장
 - 글의 URL, 제목, 요약을 복사해 내 저장 항목(`owner_id`)을 만들고 `source_item_id`(원본 삭제 시 `NULL`)를 둔다. 외부 요청과 Discord 전송은 없다. 500개 한도에 세고, 시간당 URL 저장 한도에는 세지 않는다. 같은 URL을 이미 저장했으면 그대로 둔다.
@@ -259,7 +260,7 @@ docs/
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
 - `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`, `saved_id`(같은 URL의 내 저장 항목, 없으면 `null`), `direct`(그 항목이 복사본이 아님)다. 저장 항목은 `feed_id`가 `null`이고 `source`가 비어 있다. 모든 페이지에 `has_saved`(저장 항목이 있는지)를 함께 준다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `filter=saved`와 `filter=links`는 `feed_id`를 무시한다. `feed_id`를 고르면 그 피드의 글만 보인다.
-- `POST /api/items`(`{"url", "notify"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`·`save_busy`. `already_saved`는 기존 저장 항목의 `id`와 저장된 `url`을 함께 준다(`{"error", "id", "url"}`).
+- `POST /api/items`(`{"url", "notify"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`. `201`의 글 객체는 제목이 주소이고 요약이 비어 있다. `already_saved`는 기존 저장 항목의 `id`와 저장된 `url`을 함께 준다(`{"error", "id", "url"}`).
 - 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
 
 ## 6. 제약 조건

@@ -44,6 +44,8 @@ class World:
         # url -> the url it redirects to.
         self.redirects: dict[str, str] = {}
         self.settings = Settings(database_path=path, service_domain="app.example")
+        # host -> what it resolves to; a public address if not named.
+        self.addresses: dict[str, list[str]] = {}
         with closing(connect(path)) as con:
             migrate(con)
 
@@ -54,6 +56,9 @@ class World:
         if isinstance(body, Exception):
             raise body
         return Page(url, body)
+
+    async def resolve(self, host: str, port: int) -> list[str]:
+        return self.addresses.get(host, ["93.184.215.14"])
 
     def sql(self, query: str, *values: object) -> list[tuple[object, ...]]:
         with closing(connect(self.settings.database_path)) as con:
@@ -73,7 +78,10 @@ class World:
             2**40,
         )
         app = create_app(
-            replace(self.settings), now=lambda: self.time, fetch=fetch or self.fetch
+            replace(self.settings),
+            now=lambda: self.time,
+            fetch=fetch or self.fetch,
+            resolve=self.resolve,
         )
         client = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
         client.cookies.set(SESSION_COOKIE, token)
