@@ -16,7 +16,10 @@ const item: Item = {
 	saved_id: null,
 	direct: false,
 	link: false,
-	pending: false
+	pending: false,
+	memo: '',
+	remind_on: null,
+	remind_status: null
 };
 
 function row(values: Partial<Item> = {}, props: Partial<ComponentProps<typeof ItemRow>> = {}) {
@@ -110,5 +113,29 @@ describe('ItemRow link', () => {
 	it('keeps the Reader button on a Naver post and on a look-alike link', () => {
 		expect(row({ url: 'https://blog.naver.com/someone/1' }, { reader })).toContain('Keep in');
 		expect(row({ ...link, url: 'https://notnaver.com/a' }, { reader })).toContain('Keep in');
+	});
+});
+
+describe('ItemRow memo and reminder', () => {
+	const link = { feed_id: null, source: '', saved_id: 1, direct: true, link: true };
+	const noted = { ...link, memo: '<b>later</b>', remind_on: '2027-03-02' };
+
+	it('shows both and offers editing', () => {
+		const body = row({ ...noted, remind_status: 'waiting' }, { onedit: () => {} });
+
+		expect(body).toContain('&lt;b>later&lt;/b>');
+		expect(body).toMatch(/Reminder (Mar 2|2 Mar)/);
+		expect(body).toContain('aria-label="Edit memo and reminder: A post"');
+		expect(body).toContain('aria-expanded="false"');
+	});
+
+	it('marks a missed reminder', () => {
+		expect(row({ ...noted, remind_status: 'missed' })).toContain('· missed');
+	});
+
+	it('has neither for a post, nor an edit button without a handler', () => {
+		expect(row({}, { onedit: () => {} })).not.toContain('Edit memo');
+		expect(row(link)).not.toContain('Edit memo');
+		expect(row(link)).not.toContain('Reminder');
 	});
 });

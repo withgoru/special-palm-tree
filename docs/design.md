@@ -68,7 +68,7 @@ docs/
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `created_at` |
+| `users` | `id`, `email`(unique, 소문자 정규화), `webhook_enc`, `webhook_status`(`none`/`ok`/`invalid`), `webhook_blocked_until`, `locale`(`ko`/`en`), `time_zone`(IANA, 정하기 전에는 NULL), `remind_minute`(알림 시각, 자정부터 분, 기본 510=08:30), `created_at` |
 | `invites` | `email`(unique, 소문자 정규화, `CHECK(email = lower(trim(email)))`), `created_at` |
 | `rate_events` | `user_id`, `kind`(구독 추가, URL 저장, 시험 전송, Reader 가져오기), `created_at` |
 | `app_state` | `key`, `value` (마지막 수집 cron 성공, 백업 업로드, 보관 정리 시각) |
@@ -77,17 +77,18 @@ docs/
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
 | `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique, `notify`(기본 1) |
-| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id`, `is_link`(직접 넣은 주소), `pending_notify`(NULL이 아니면 아직 읽지 않은 링크, 값은 전송 여부), `pending_tries` |
+| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id`, `is_link`(직접 넣은 주소), `pending_notify`(NULL이 아니면 아직 읽지 않은 링크, 값은 전송 여부), `pending_tries`, `memo`(링크의 짧은 메모, 200자) |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
+| `reminders` | `item_id`(PK, 링크), `on_date`(`YYYY-MM-DD`), `status`(`waiting`/`sent`/`missed`/`read`), `attempts`, `next_attempt_at`. 저장 때의 전송(`deliveries`)과 따로라 같은 링크가 두 번 갈 수 있다. `deliveries`의 키에 종류를 넣지 않은 것은 이전 코드의 `ON CONFLICT (user_id, item_id)`가 깨지기 때문이다 |
 
 - 시각은 모두 unix 초(UTC) 정수다. 실제 제약과 인덱스는 `backend/migrations/`가 기준이다. 계정, 피드, 글의 ID는 다시 쓰지 않는다(`AUTOINCREMENT`).
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
 - 블로그 주소를 옮기면 `guid`가 함께 바뀌어 지난 글이 모두 새 글이 된다(issue #86). 그래서 새 글이라도 발행일이 7일보다 오래되면 목록에만 넣고 보내지 않는다. 받은 글 중 이미 아는 것이 하나도 없으면 구독 직후처럼 최근 5개까지만 보낸다.
 - 저장 URL은 `dedupe_key`에 입력해 정규화한 URL의 해시를 넣고(작업에서 `url`이 글 주소로 바뀌어도 키는 그대로다), `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다. 저장 URL은 `utm_*`, `igsh`, `igshid`, `fbclid`, `gclid`를 빼고 저장하며 네이버 블로그 글은 `https://blog.naver.com/{id}/{logNo}`로 통일한다. 글의 '저장됨' 판정도 같은 형태로 비교한다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
-- 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
-- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표와 ID 카운터(`sqlite_sequence`)를 내보내고, 복구 뒤 둘을 되돌려 넣고 해당 계정을 다시 삭제한다([operations.md](operations.md) "복구").
+- 저장 URL을 삭제하면 그 읽음 상태, `deliveries` 행, `reminders` 행도 지운다(메모는 항목과 함께 지워진다).
+- 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL(메모 포함), 읽음 상태, `deliveries`·`reminders` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표와 ID 카운터(`sqlite_sequence`)를 내보내고, 복구 뒤 둘을 되돌려 넣고 해당 계정을 다시 삭제한다([operations.md](operations.md) "복구").
 - 횟수 제한은 `rate_events`로 센다. 구독 해지나 URL 삭제를 해도 24시간 동안 남기고, 일일 정리와 계정 삭제 때 지운다.
 - 제목, 요약, URL이 모두 빈 행은 중복 판정용이며 목록에서 제외한다.
 
@@ -157,7 +158,7 @@ docs/
 **실행:** 시작할 때 목록을 다시 읽는다. 요청은 한 번에 하나다. 빈자리가 있으면 추가하고, 없으면 고른 구독 1개를 해지한 뒤 1개를 추가한다. 추가가 실패하면 그 자리는 다음 항목이 쓴다. 해지가 실패하면 그 자리에는 추가하지 않고 다음에 고른 해지를 시도한다. `rate_limited`, `feed_limit_user`, `feed_limit_total`, 401이면 멈춘다. 응답을 받지 못하면 목록을 다시 읽어 결과를 판단하고, 목록도 못 읽으면 멈춘다. 중단 버튼과 화면 벗어나기(경고 후)는 진행 중인 "해지 + 추가" 한 쌍을 마친 뒤 멈춘다. 자동 복구는 없고, 해지한 항목에 "다시 구독"을 둔다. 고른 해지라도 자리가 필요 없으면 하지 않는다.
 
 ### 주기 수집
-- 작업은 새 링크를 먼저 읽고(한 실행에 5개), 그다음 **전송하고** 수집한다. 수집이 중단돼도 전송은 실행된다. 앞 실행이 끝나지 않았으면 새로 시작하지 않는다.
+- 작업은 새 링크를 먼저 읽고(한 실행에 5개), 알림과 새 글을 **전송하고**, 수집한다. 수집이 중단돼도 전송은 실행된다. 앞 실행이 끝나지 않았으면 새로 시작하지 않는다.
 - 가져오기 **전에** `next_fetch_at`을 미루고 `fail_count`를 올려 저장한다. 성공하면 `fail_count`를 0으로 되돌리고 `last_success_at`을 기록한다(`304`도 성공이다). 해석 중에 강제 종료되는 피드가 매분 반복되지 않고, cron이 겹칠 때의 중복 수집도 줄어든다.
 - cron 한 번에 `next_fetch_at`이 지난 피드를 최대 3개 처리한다. 30분 주기에서 약 90개가 한도다.
 - `ETag`/`Last-Modified`로 조건부 요청을 한다. `304`면 해석하지 않는다.
@@ -189,6 +190,21 @@ docs/
 - 주소는 수집과 같은 검사를 거쳐 정규화한다. `#` 뒤는 남긴다(글을 가리킬 수 있다). 허용하지 않는 주소는 `blocked_url`로 거부하고 저장하지 않는다(이름 해석 결과가 2초 안에 왔고 공인 주소가 아닌 경우 포함). 리다이렉트 대상이 공인 주소가 아니면 작업에서 요청하지 않고 주소만으로 저장·전송한다.
 - 제목은 `og:title`, 없으면 `<title>`이고, 설명은 `og:description`, 없으면 `description`이며 `summary`(1,000자)에 둔다. 작업에서 가져오고 `<head>` 끝이나 1MB까지만 읽는다(시간·리다이렉트 한도는 수집과 같다). 한 실행에 5개를 사용자가 번갈아 읽는다. 시간당 한도는 저장 요청 때 기록하며 거부된 시도도 센다. 저장한 주소는 로그에 남기지 않는다.
 - Discord에 보내는 저장 URL의 embed footer는 `저장`/`Saved`다.
+
+### 링크 메모와 날짜 알림 (issue #95)
+- 메모는 링크마다 200자 한 줄이며 담은 뒤 편집에서 넣는다. 연속한 공백은 하나로 줄인다.
+- 알림은 링크마다 날짜 하나다. 시각(`remind_minute`, 기본 08:30)과 시간대(`time_zone`)는 사용자마다 하나이며 설정에서 바꾼다. 시간대가 없는 사용자는 처음 날짜를 넣을 때 브라우저의 시간대를 저장한다. 날짜만 저장하므로 시각·시간대를 바꾸면 남은 알림이 새 값을 따른다.
+- 날짜를 새로 넣거나 바꾸면 `waiting`으로 만들고 읽은 링크는 안 읽음으로 바꾼다. 날짜가 그대로면(메모만 고치면) 알림과 읽음 상태를 건드리지 않는다. 날짜를 지우면 알림 행을 지운다. 그 시간대에서 지난 날짜는 새로 넣을 수 없다(`past_date`).
+- 미리 `deliveries`에 넣지 않는다. 작업이 매 실행에 `waiting` 알림을 보고 판단한다.
+  - 날짜가 지났으면 `missed`("지남"). 작업이 하루 내내 멈췄던 경우도 같다. 나중에 보내지 않는다.
+  - 그날 시각이 지났고 링크가 읽혔으면 `read`: 보내지 않으며, 다시 안 읽음으로 바꿔도 보내지 않는다.
+  - 그 시점에 webhook이 없거나 `invalid`면 `missed`. 다시 연결해도 보내지 않는다.
+  - 그 밖에는 보낸다. 실패하면 전송과 같은 간격으로 그날 안에서 다시 시도하고, 5번 실패하거나 날짜가 넘어가면 `missed`다. `429`는 시도에 넣지 않고 그 webhook의 전송을 함께 멈춘다. `401`·`404`는 webhook을 `invalid`로 바꾸고 `missed`다. 저장한 webhook을 풀 수 없으면 그날 동안 기다린다.
+- 그날 시각이 이미 지난 뒤에 오늘 날짜를 넣으면 다음 실행에 보낸다.
+- 서머타임: 건너뛰는 시각은 시계로 한 시간 뒤에, 두 번 오는 시각은 첫 번째에 보낸다. 날짜 단위로 한 번만 보낸다.
+- 메시지는 사용자당 링크 5개를 한 메시지로 묶고, 한 실행에 최대 2개 메시지다. 실행을 시작한 지 30초가 지나면 새로 보내지 않는다(작업의 `TimeoutStartSec` 90초 안에서 수집 시간을 남긴다). embed footer는 `알림`/`Reminder`, 설명은 메모와 요약(메모가 있으면 150자까지)이며 Markdown을 이스케이프하고 `allowed_mentions`는 비운다.
+- 시간대 이름은 `zoneinfo`로 확인한다. 서버의 시스템 자료에 없는 옛 이름(`Asia/Calcutta` 등)도 받도록 `tzdata` 패키지를 함께 둔다.
+- 알림 행은 링크를 지울 때까지 남는다(보관 정리는 저장 URL을 건드리지 않는다).
 
 ### 피드 글 저장
 - 글의 URL, 제목, 요약을 복사해 내 저장 항목(`owner_id`)을 만들고 `source_item_id`(원본 삭제 시 `NULL`)를 둔다. 외부 요청과 Discord 전송은 없다. 500개 한도에 세고, 시간당 URL 저장 한도에는 세지 않는다. 같은 URL을 이미 저장했으면 그대로 둔다.
@@ -242,6 +258,8 @@ docs/
 | `GET /api/me`, `DELETE /api/me`, `POST /api/me/logout-all` | 내 정보, 계정 삭제, 전체 로그아웃 |
 | `PUT /api/me/webhook`, `DELETE /api/me/webhook` | webhook 등록(시험 전송), 삭제 |
 | `PUT /api/me/locale` | 언어 저장 (`ko`/`en`) |
+| `PUT /api/me/reminder` | 알림 시각과 시간대 저장 (`{"time": "HH:MM", "time_zone"}`) |
+| `PATCH /api/items/{id}/note` | 내 링크의 메모와 알림 날짜 (4절 "링크 메모와 날짜 알림") |
 | `GET /api/feeds`, `POST /api/feeds`, `DELETE /api/feeds/{id}` | 내 구독 목록, 구독, 구독 해지 |
 | `PATCH /api/feeds/{id}` | 내 구독의 `notify` 바꾸기 (`{"notify": true\|false}`, 구독 객체를 돌려줌, 남의 것은 `404`) |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
@@ -256,7 +274,9 @@ docs/
 | `POST /api/items`, `DELETE /api/items/{id}` | URL 저장(`{"url", "notify"}`, `notify`는 기본 `true`), 삭제(내 저장 URL과 복사본만) |
 
 - `DELETE /api/me`(`{"confirm"}`)는 확인 문구가 `delete my account` 또는 `계정 삭제`일 때만 3절의 대상을 한 트랜잭션으로 지우고 세션 쿠키를 지운다. 앞뒤 공백, 영문 대소문자, 한글 조합 방식(NFC)은 가리지 않으며, 화면 언어가 계정의 `locale`과 다를 수 있어 두 문구를 모두 받는다. 오류: `400 invalid_request`(본문 없음), `400 confirmation_mismatch`. 삭제와 겹쳐 이미 시작한 Discord 전송 한 건은 도착할 수 있다.
-- `GET /api/me`는 `account`(4절 "Reader"), `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`)를 돌려준다.
+- `GET /api/me`는 `account`(4절 "Reader"), `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`), `remind_time`(`HH:MM`), `time_zone`(없으면 `null`)을 돌려준다.
+- `PATCH /api/items/{id}/note`(`{"memo", "remind_on", "time_zone"}`)의 `remind_on`은 `YYYY-MM-DD` 또는 `null`(해제)이고 `time_zone`은 시간대가 없는 사용자에게만 쓴다. `{"memo", "remind_on", "remind_status", "read", "remind"}`를 돌려준다. 오류: `400 invalid_request`·`past_date`, `404 not_found`(내 링크가 아님). `PUT /api/me/reminder`는 `{"remind_time", "time_zone"}`를 돌려주며 잘못된 값은 `400 invalid_request`다.
+- 글 객체의 `memo`, `remind_on`, `remind_status`는 링크에만 값이 있다. `filter=links` 응답에는 `remind`(`{"time", "time_zone", "connected", "waiting"}`)가 더 있다. 날짜가 지난 `waiting`은 `missed`로 돌려준다.
 - `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.

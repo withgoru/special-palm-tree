@@ -26,6 +26,7 @@ from adapters.item_store import (
     set_read,
     unread_count,
 )
+from adapters.reminder_store import PastDate, Preferences, preferences, save_note
 from adapters.saved_store import (
     add_url,
     adopt,
@@ -37,6 +38,14 @@ from adapters.saved_store import (
 from api.deps import ApiError, Context, Ctx, CurrentUser, Db
 from core.feed import FeedError
 from core.items import MAX_TITLE, MAX_URL
+from core.reminder import (
+    DEFAULT_ZONE,
+    MAX_MEMO,
+    is_time_zone,
+    parse_date,
+    time_text,
+    today,
+)
 from core.saved import saved_address
 
 router = APIRouter(prefix="/api/items")
@@ -67,6 +76,31 @@ class NewSave(BaseModel):
     url: Annotated[str, Field(min_length=1, max_length=MAX_URL)]
     # False: nothing is sent to Discord (a link put into the Reader).
     notify: StrictBool = True
+
+
+class Note(BaseModel):
+    # Room for spaces that are collapsed away.
+    memo: Annotated[str, Field(max_length=4 * MAX_MEMO)]
+    remind_on: Annotated[str, Field(max_length=10)] | None
+    # The browser's zone, for a user who has none yet.
+    time_zone: Annotated[str, Field(max_length=64)] | None = None
+
+
+def _remind(settings: Preferences) -> dict[str, Any]:
+    """What the link screen needs to speak of reminders."""
+    return {
+        "time": time_text(settings.minute),
+        "time_zone": settings.time_zone,
+        "connected": settings.connected,
+        "waiting": settings.waiting,
+    }
+
+
+def _status(status: str | None, remind_on: str | None, day: str) -> str | None:
+    """A day that is over shows as missed before the job has run."""
+    if status == "waiting" and remind_on is not None and remind_on < day:
+        return "missed"
+    return status
 
 
 def _refused(error: Refused) -> ApiError:
@@ -110,7 +144,20 @@ def list_items(
         feed_id = None
     _check_feed(con, user.id, feed_id)
     items, more = page(con, user.id, filter_, feed_id, after, unread_only=unread)
+    remind: dict[str, Any] = {}
+    if filter_ == "links":
+        settings = preferences(con, user.id)
+        remind = {"remind": _remind(settings)}
+        day = today(time, settings.time_zone or DEFAULT_ZONE)
+        items = [
+            replace(
+                item,
+                remind_status=_status(item.remind_status, item.remind_on, day),
+            )
+            for item in items
+        ]
     return {
+        **remind,
         "items": [asdict(item) for item in items],
         "next_cursor": None if more is None else f"{more[0]}.{more[1]}",
         "time": time,
@@ -214,3 +261,35 @@ def change_item(
     if not set_read(con, user.id, item_id, body.read, ctx.now()):
         raise ApiError(404, "not_found")
     return {"status": "ok"}
+
+
+@router.patch("/{item_id}/note")
+def change_note(
+    item_id: ItemId, body: Note, user: CurrentUser, ctx: Ctx, con: Db
+) -> dict[str, Any]:
+    """The memo and the reminder date of a link."""
+    memo = " ".join(body.memo.split())
+    if len(memo) > MAX_MEMO:
+        raise ApiError(400, "invalid_request")
+    if body.remind_on is not None and parse_date(body.remind_on) is None:
+        raise ApiError(400, "invalid_request")
+    zone = body.time_zone
+    if zone is not None and not is_time_zone(zone):
+        # A browser may name a zone the server does not know.
+        zone = None
+    now = ctx.now()
+    try:
+        note = save_note(con, user.id, item_id, memo, body.remind_on, zone, now)
+    except PastDate:
+        raise ApiError(400, "past_date") from None
+    if note is None:
+        raise ApiError(404, "not_found")
+    settings = preferences(con, user.id)
+    day = today(now, settings.time_zone or DEFAULT_ZONE)
+    return {
+        "memo": note.memo,
+        "remind_on": note.remind_on,
+        "remind_status": _status(note.status, note.remind_on, day),
+        "read": note.read,
+        "remind": _remind(settings),
+    }

@@ -197,7 +197,7 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 키를 잃거나 바꾸면 저장한 webhook을 풀 수 없다. 화면에 "읽을 수 없습니다"가 뜨고, 작업 로그에 `unreadable_webhooks=…`가 붙으며 전송 대기는 남는다. 사용자가 설정에서 다시 저장해야 한다(남은 대기는 그 채널로 간다).
 
-전송 결과는 `journalctl -u spt-job`의 `job status=ok …` 줄에 `sent=…`(보낸 메시지 수), `delivery_error=…`(`http_429`, `http_404`, `timeout` 등)로 남는다. 새 링크를 읽었으면 `links=…`(개수), 결과를 저장하지 못했으면 `link_error=failed`가 붙는다. 주소는 남기지 않는다.
+전송 결과는 `journalctl -u spt-job`의 `job status=ok …` 줄에 `sent=…`(보낸 메시지 수), `delivery_error=…`(`http_429`, `http_404`, `timeout` 등)로 남는다. 새 링크를 읽었으면 `links=…`(개수), 결과를 저장하지 못했으면 `link_error=failed`가 붙는다. 날짜 알림은 `reminders=…`(보낸 메시지 수), `reminder_error=…`로 남는다. 주소는 남기지 않는다.
 
 보관 정리는 같은 작업이 하루 한 번 한다([design.md](design.md) 6절). 지우거나 비운 것이 있으면 같은 줄에 `blanked=…`(비운 글 수), `purged=…`(지운 행 수)가, 실패하면 `cleanup_error=failed`가 붙는다. **되돌릴 수 없다.** 필요하면 백업(최대 30일)에서만 꺼낼 수 있다.
 

@@ -9,6 +9,7 @@
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import { takeFocus } from '#lib/focus.js';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
+	import ReminderSetting from '#lib/components/ReminderSetting.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -323,6 +324,8 @@
 		{/if}
 	{/if}
 </section>
+
+<ReminderSetting {signedOut} />
 
 <section aria-labelledby="language-heading" class="mt-8">
 	<h2 id="language-heading" class="font-heading font-bold">{m.language_label()}</h2>

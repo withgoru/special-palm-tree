@@ -1,6 +1,7 @@
 /** The /api/items calls (backend/src/api/items.py) and how the list shows them. */
 
 import { call } from '#lib/feeds.js';
+import type { Remind } from '#lib/reminder.js';
 import { m } from '#lib/paraglide/messages.js';
 
 type Fetch = typeof fetch;
@@ -26,6 +27,12 @@ export interface Item {
 	link: boolean;
 	/** A link whose page the server has yet to read: its title is its address meanwhile. */
 	pending: boolean;
+	/** Of a link. */
+	memo: string;
+	/** YYYY-MM-DD: when a link is sent again. */
+	remind_on: string | null;
+	/** missed: its day is over, or nothing could be sent then. */
+	remind_status: 'waiting' | 'sent' | 'missed' | 'read' | null;
 }
 
 export interface ItemPage {
@@ -36,6 +43,8 @@ export interface ItemPage {
 	/** Null after the first page. */
 	unread: number | null;
 	has_saved: boolean;
+	/** Of the link list only. */
+	remind?: Remind;
 }
 
 const isPage = (data: unknown) => Array.isArray((data as ItemPage | null)?.items);
@@ -166,5 +175,5 @@ export function catchUp(list: ItemPage, fresh: ItemPage): ItemPage {
 	const items = [...added, ...list.items].sort((a, b) => b.time - a.time || b.id - a.id);
 	// An answer that is older than one already taken adds nothing.
 	if (fresh.time < list.time) return { ...list, items };
-	return { ...list, items, time: fresh.time, unread: fresh.unread };
+	return { ...list, items, time: fresh.time, unread: fresh.unread, remind: fresh.remind };
 }

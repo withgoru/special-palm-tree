@@ -6,6 +6,7 @@ dependencies = [
     "cryptography>=51.0.1",
     "fastapi",
     "httpcore[asyncio]>=1.0.9",
+    "tzdata>=2026.6",
     "uvicorn>=0.58.0",
 ]
 

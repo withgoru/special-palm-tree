@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from adapters.auth_store import delete_account, delete_user_sessions
 from adapters.db import connect
+from adapters.reminder_store import preferences, set_preferences
 from adapters.services import ServiceError, send_webhook_check
 from adapters.webhook_crypto import decrypt, encrypt
 from adapters.webhook_store import (
@@ -23,6 +24,7 @@ from adapters.webhook_store import (
 )
 from api.deps import SESSION_COOKIE, ApiError, Context, Ctx, CurrentUser, Db
 from core.auth import is_delete_phrase, normalize_locale, reader_account
+from core.reminder import is_time_zone, parse_time, time_text
 from core.webhook import MAX_INPUT, is_webhook_url, last4
 
 router = APIRouter(prefix="/api/me")
@@ -35,6 +37,11 @@ class NewWebhook(BaseModel):
 
 class NewLocale(BaseModel):
     locale: Annotated[str, Field(max_length=16)]
+
+
+class NewReminderTime(BaseModel):
+    time: Annotated[str, Field(max_length=5)]
+    time_zone: Annotated[str, Field(max_length=64)]
 
 
 class Deletion(BaseModel):
@@ -51,6 +58,7 @@ def me(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, str | None]:
     if status == "ok" and not url:
         status = "unreadable"
     secret = ctx.settings.auth_secret
+    reminders = preferences(con, user.id)
     return {
         # For the reader on the device (design.md 4). None without the secret.
         "account": reader_account(secret, user.id, user.created_at) if secret else None,
@@ -58,7 +66,19 @@ def me(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, str | None]:
         "locale": user.locale,
         "webhook_status": status,
         "webhook_last4": last4(url) if url else None,
+        "remind_time": time_text(reminders.minute),
+        # None: none was set yet.
+        "time_zone": reminders.time_zone,
     }
+
+
+@router.put("/reminder")
+def put_reminder(body: NewReminderTime, user: CurrentUser, con: Db) -> dict[str, str]:
+    minute = parse_time(body.time)
+    if minute is None or not is_time_zone(body.time_zone):
+        raise ApiError(400, "invalid_request")
+    set_preferences(con, user.id, minute, body.time_zone)
+    return {"remind_time": time_text(minute), "time_zone": body.time_zone}
 
 
 @router.put("/locale")

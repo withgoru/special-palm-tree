@@ -3,12 +3,16 @@
 	never HTML.
 -->
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { problemText, timeText } from '#lib/feeds.js';
 	import { keepProblem } from '#lib/reader/keep.js';
 	import { domainOf, isNaver, type Item, saveProblem, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { momentIn, reminderText } from '#lib/reminder.js';
+	import Bell from '~icons/iconoir/bell';
+	import EditPencil from '~icons/iconoir/edit-pencil';
 	import CheckCircle from '~icons/iconoir/check-circle';
 	import Circle from '~icons/iconoir/circle';
 	import NavArrowDown from '~icons/iconoir/nav-arrow-down';
@@ -26,7 +30,10 @@
 		onsave,
 		ondelete,
 		reader,
-		onkeep
+		onkeep,
+		onedit,
+		editor,
+		zone = null
 	}: {
 		item: Item;
 		now: number;
@@ -48,6 +55,12 @@
 			done: boolean;
 		};
 		onkeep?: () => void;
+		/** Of a link: opens or closes the editing of its memo and date. */
+		onedit?: (opener: HTMLElement) => void;
+		/** Shown below the row while it is edited. */
+		editor?: Snippet;
+		/** The time zone in which reminder dates are meant. */
+		zone?: string | null;
 	} = $props();
 
 	// Below 40em only: from there on the summary is always shown.
@@ -64,6 +77,9 @@
 	);
 	// A Naver link is not fetched, so it cannot be kept: its source is offered instead.
 	const external = $derived(isLink && isNaver(item.url));
+	const reminder = $derived(
+		isLink ? reminderText(item, momentIn(zone, now).date, getLocale()) : ''
+	);
 	const toggleName = $derived(
 		item.read ? m.item_mark_unread({ title }) : m.item_mark_read({ title })
 	);
@@ -181,6 +197,24 @@
 				<bdi>{item.summary}</bdi>
 			</p>
 		{/if}
+		{#if isLink && item.memo}
+			<p
+				class="bg-muted mt-1 w-fit max-w-full rounded-lg px-2 py-1 text-sm [overflow-wrap:anywhere]"
+			>
+				<span class="sr-only">{m.link_memo_label()}: </span><bdi>{item.memo}</bdi>
+			</p>
+		{/if}
+		{#if reminder}
+			<p
+				class={[
+					'mt-1 flex items-center gap-1 text-sm',
+					item.remind_status === 'missed' ? 'text-warning' : 'text-primary'
+				]}
+			>
+				<Bell class="shrink-0" aria-hidden="true" />
+				{reminder}
+			</p>
+		{/if}
 		{#if isLink && url && external}
 			<!-- The page's own address, not a route of this app. -->
 			<!-- eslint-disable svelte/no-navigation-without-resolve -->
@@ -243,6 +277,20 @@
 				<Circle class="size-5" aria-hidden="true" />
 			{/if}
 		</Button>
+		{#if isLink && onedit}
+			<Button
+				id="edit-{item.id}"
+				variant="ghost"
+				size="icon-lg"
+				class="text-muted-foreground -ml-2 min-h-11 min-w-11"
+				aria-label={m.link_edit_of({ title })}
+				title={m.link_edit_of({ title })}
+				aria-expanded={editor !== undefined}
+				onclick={(event: MouseEvent) => onedit(event.currentTarget as HTMLElement)}
+			>
+				<EditPencil class="size-5" aria-hidden="true" />
+			</Button>
+		{/if}
 		{#if removable}
 			<Button
 				variant="ghost"
@@ -275,4 +323,5 @@
 			</Button>
 		{/if}
 	</div>
+	{@render editor?.()}
 </li>
