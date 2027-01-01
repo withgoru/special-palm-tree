@@ -7,13 +7,14 @@
 	import { afterNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { adding } from '#lib/adding.svelte.js';
 	import { pageView, startAnalytics } from '#lib/analytics.svelte.js';
 	import ConsentBanner from '#lib/components/ConsentBanner.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { takeFocus } from '#lib/focus.js';
 	import Warning from '~icons/iconoir/warning-triangle';
 	import { m } from '#lib/paraglide/messages.js';
-	import { closeExpiryNotice } from '#lib/reader/store.js';
+	import { closeExpiryNotice, watch } from '#lib/reader/store.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	let { children, data } = $props();
@@ -52,6 +53,9 @@
 	if (browser) document.documentElement.lang = getLocale();
 
 	onMount(() => void startAnalytics(fetch));
+	// The addresses on their way belong to one account.
+	$effect(() => adding.of(data.account));
+	onMount(() => watch((change) => adding.changed(change)));
 	afterNavigate(() => pageView());
 </script>
 

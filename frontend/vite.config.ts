@@ -32,6 +32,21 @@ export default defineConfig({
 	// Fonts stay files on this origin instead of data: URIs.
 	build: { assetsInlineLimit: 0 },
 	test: {
-		include: ['src/**/*.test.ts', '*.test.ts']
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: 'unit',
+					include: ['src/**/*.test.ts', '*.test.ts'],
+					exclude: ['**/node_modules/**', '**/*.dom.svelte.test.ts']
+				}
+			},
+			// Components that are mounted and used: with the browser build of Svelte, in jsdom.
+			{
+				extends: true,
+				resolve: { conditions: ['browser'] },
+				test: { name: 'dom', environment: 'jsdom', include: ['src/**/*.dom.svelte.test.ts'] }
+			}
+		]
 	}
 });

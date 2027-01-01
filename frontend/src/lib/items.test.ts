@@ -12,7 +12,9 @@ import {
 	setRead,
 	unsavePost,
 	webUrl,
-	catchUp
+	catchUp,
+	fillPending,
+	markOpened
 } from './items';
 
 const answer = (status: number, body: unknown) =>
@@ -154,5 +156,44 @@ describe('catchUp', () => {
 		const fresh = page(200, [link(40, 200)], 'next');
 
 		expect(catchUp(page(100, [link(1, 50)]), fresh)).toBe(fresh);
+	});
+});
+
+describe('fillPending', () => {
+	it('fills only what was pending and has been read', () => {
+		const link = (id: number, title: string, pending: boolean) =>
+			({ id, title, pending, url: 'u' + id, summary: '' }) as Item;
+		const items = [link(1, 'u1', true), link(2, 'u2', true), link(3, 'own', false)];
+
+		fillPending(items, [link(1, 'Title', false), link(2, 'u2', true), link(3, 'other', false)]);
+
+		expect(items.map((item) => [item.title, item.pending])).toEqual([
+			['Title', false],
+			['u2', true],
+			['own', false]
+		]);
+	});
+});
+
+describe('markOpened', () => {
+	it('marks an unread link read on the server, once', async () => {
+		const fetcher = answer(200, {});
+		const item = { id: 7, read: false } as Item;
+
+		await markOpened(fetcher, item);
+		await markOpened(fetcher, item);
+
+		expect(item.read).toBe(true);
+		expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method, init?.body])).toEqual([
+			['/api/items/7', 'PATCH', '{"read":true}']
+		]);
+	});
+
+	it('stays unread if the server did not take it', async () => {
+		const item = { id: 7, read: false } as Item;
+
+		await markOpened(answer(500, {}), item);
+
+		expect(item.read).toBe(false);
 	});
 });

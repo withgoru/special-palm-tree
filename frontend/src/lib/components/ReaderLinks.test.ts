@@ -1,10 +1,10 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import ReaderAdd from './ReaderAdd.svelte';
+import ReaderLinks from './ReaderLinks.svelte';
 
-const form = (offline: boolean) => render(ReaderAdd, { props: { account: 'a', offline } }).body;
+const form = (offline: boolean) => render(ReaderLinks, { props: { account: 'a', offline } }).body;
 
-describe('ReaderAdd', () => {
+describe('ReaderLinks', () => {
 	it('takes an address', () => {
 		const body = form(false);
 
@@ -19,6 +19,6 @@ describe('ReaderAdd', () => {
 		expect(body).toMatch(/<input[^>]*\sdisabled=""/);
 		expect(body).toMatch(/<button[^>]*\sdisabled=""/);
 		expect(body).toContain('aria-describedby="reader-add-offline"');
-		expect(body).toContain('Links cannot be added while offline.');
+		expect(body).toContain('Addresses cannot be saved or listed while offline.');
 	});
 });

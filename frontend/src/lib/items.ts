@@ -88,7 +88,9 @@ export function markAllRead(
 export function saveUrl(fetcher: Fetch, url: string, notify = true) {
 	const isItem = (data: unknown) => typeof (data as Item | null)?.id === 'number';
 	const body = notify ? { url } : { url, notify };
-	return call<Item>(fetcher, '/api/items', isItem, json('POST', body));
+	// keepalive: it is stored even if the tab is closed before the answer.
+	const init = { ...json('POST', body), keepalive: true };
+	return call<Item>(fetcher, '/api/items', isItem, init);
 }
 
 /** The saved item that an already_saved answer names. */
@@ -176,4 +178,25 @@ export function catchUp(list: ItemPage, fresh: ItemPage): ItemPage {
 	// An answer that is older than one already taken adds nothing.
 	if (fresh.time < list.time) return { ...list, items };
 	return { ...list, items, time: fresh.time, unread: fresh.unread, remind: fresh.remind };
+}
+
+/** Fills in the links whose pages were read meanwhile. The rows stay where they are. */
+export function fillPending(items: Item[], fresh: Item[]) {
+	const found = new Map(fresh.map((item) => [item.id, item]));
+	for (const item of items) {
+		const read = found.get(item.id);
+		if (!item.pending || !read || read.pending) continue;
+		const { url, title, summary } = read;
+		Object.assign(item, { url, title, summary, pending: false });
+	}
+}
+
+/** Opening a link marks it read: a reminder is only for one still unread. */
+export async function markOpened(fetcher: Fetch, item: Item) {
+	if (item.read) return;
+	item.read = true;
+	const result = await setRead(fetcher, item.id, true);
+	// So that opening it again tries again.
+	if (!result.ok) item.read = false;
+	return result;
 }

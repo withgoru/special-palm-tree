@@ -4,7 +4,8 @@
 	import { Tabs } from 'bits-ui';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Adder, type Adding, type Saved } from '#lib/adding.svelte.js';
+	import { followAccount } from '#lib/accountChange.js';
+	import { type Adding, adding, type Saved } from '#lib/adding.svelte.js';
 	import { track } from '#lib/analytics.svelte.js';
 	import AddingRows from '#lib/components/AddingRows.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -19,6 +20,7 @@
 		catchUp,
 		deleteSaved,
 		domainOf,
+		fillPending,
 		type Item,
 		type ItemPage,
 		listItems,
@@ -60,6 +62,9 @@
 	let reading = 0;
 	// Changes with every new list, so that a late answer for an older one is dropped.
 	let generation = 0;
+	// Changes only when the screen is cleared for another account: what is done for one account
+	// applies to whatever list is on screen by the time it is answered.
+	let epoch = 0;
 	const changing: number[] = [];
 	let focusNext = false;
 	let address = $state('');
@@ -114,10 +119,32 @@
 		} else if (!signedOut(result.error) && !list) failed = true;
 	}
 
+	/** Signed out or another account, in another tab: nothing of the one before stays. */
+	function clear() {
+		epoch++;
+		generation++;
+		list = undefined;
+		failed = loadingMore = moreFailed = markingAll = false;
+		rowErrors = {};
+		markFailed = editing = undefined;
+		confirming = confirmingDelete = false;
+		deleting = undefined;
+		address = notice = '';
+		saveError = undefined;
+	}
+
 	onMount(() => {
 		void load();
 		const clock = setInterval(() => (now = Date.now()), 60_000);
-		return () => clearInterval(clock);
+		const unfollow = followAccount(
+			() => data?.account,
+			clear,
+			() => load()
+		);
+		return () => {
+			clearInterval(clock);
+			unfollow();
+		};
 	});
 
 	// The links on screen whose pages the server has yet to read.
@@ -141,13 +168,7 @@
 			signedOut(result.error);
 			return;
 		}
-		const fresh = new Map(result.data.items.map((item) => [item.id, item]));
-		for (const item of list.items) {
-			const found = fresh.get(item.id);
-			if (!item.pending || !found || found.pending) continue;
-			const { url, title, summary } = found;
-			Object.assign(item, { url, title, summary, pending: false });
-		}
+		fillPending(list.items, result.data.items);
 	}
 
 	// Scrolling to the end reads the next page. After a failure only the button does.
@@ -277,7 +298,7 @@
 
 	function send(url: string) {
 		say(m.adding_started({ site: domainOf(url) }), true);
-		adder.add(url);
+		adding.add(url, true);
 	}
 
 	function save(event: SubmitEvent) {
@@ -315,9 +336,8 @@
 			if (result.error === 'already_saved') void load(true);
 			const reason = saveProblem(result.error);
 			say(m.adding_failed({ site: domainOf(row.url), reason }), true);
-			return result.error;
+			return;
 		}
-		track('url_save');
 		say(m.link_added());
 		const focused = document.getElementById(`adding-${row.key}`)?.contains(document.activeElement);
 		await show();
@@ -327,11 +347,11 @@
 		}
 	}
 
-	const adder = new Adder(true, answered);
+	onMount(() => adding.listen(answered));
 
 	function retry(row: Adding) {
 		say(m.adding_started({ site: domainOf(row.url) }), true);
-		adder.retry(row.key);
+		adding.retry(row.key);
 		// Its buttons are gone.
 		document.getElementById(`adding-${row.key}`)?.focus();
 	}
@@ -339,12 +359,12 @@
 	function edit(row: Adding) {
 		address = row.url;
 		saveError = undefined;
-		adder.remove(row.key);
+		adding.remove(row.key);
 		input?.focus();
 	}
 
 	function dismiss(row: Adding) {
-		adder.remove(row.key);
+		adding.remove(row.key);
 		input?.focus();
 	}
 
@@ -360,8 +380,10 @@
 		removing.push(item.id);
 		delete rowErrors[item.id];
 		say('');
+		const seen = epoch;
 		const result = await deleteSaved(fetch, item.id);
 		removing.splice(removing.indexOf(item.id), 1);
+		if (seen !== epoch) return;
 		// not_found: it is already gone.
 		if (!result.ok && result.error !== 'not_found') {
 			if (!signedOut(result.error)) rowErrors[item.id] = result.error;
@@ -399,11 +421,13 @@
 		markingAll = true;
 		markFailed = undefined;
 		say('');
-		const seen = generation;
+		const seen = epoch;
 		const result = await markAllRead(fetch, 'links', undefined, list.time);
+		// Another account's screen by now: nothing to say about it.
+		if (seen !== epoch) return;
 		markingAll = false;
 		if (!result.ok) {
-			if (!signedOut(result.error) && seen === generation) markFailed = result.error;
+			if (!signedOut(result.error)) markFailed = result.error;
 			return;
 		}
 		say(m.marked_all());
@@ -461,7 +485,7 @@
 {/if}
 
 {#snippet content()}
-	<AddingRows rows={adder.rows} onretry={retry} onedit={edit} ondismiss={dismiss} />
+	<AddingRows rows={adding.rows} onretry={retry} onedit={edit} ondismiss={dismiss} />
 	{#if failed}
 		<p class="mt-4" role="alert">{m.error_failed()}</p>
 		<Button class="mt-4 min-h-11" onclick={() => fromGone(load)}>{m.retry()}</Button>
@@ -475,7 +499,7 @@
 				</div>
 			{/each}
 		</div>
-	{:else if list.items.length === 0 && !list.next_cursor && adder.rows.length}
+	{:else if list.items.length === 0 && !list.next_cursor && adding.rows.length}
 		<!-- What is on its way says enough. -->
 	{:else if list.items.length === 0 && !list.next_cursor}
 		{#if tab === 'unread'}
