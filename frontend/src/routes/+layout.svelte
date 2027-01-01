@@ -1,4 +1,5 @@
 <script lang="ts">
+	/* global __BUILD_LABEL__ */
 	import '../app.css';
 	import '#lib/i18n/locale.js';
 	import { onMount, tick } from 'svelte';
@@ -98,6 +99,12 @@
 			<ul
 				class="wide:justify-start wide:gap-4 wide:px-3 mx-auto flex w-full max-w-[45rem] flex-wrap"
 			>
+				{#if __BUILD_LABEL__}
+					<!-- For telling which version is on screen. -->
+					<li class="text-muted-foreground wide:pl-0 flex items-center pl-2 text-xs">
+						{__BUILD_LABEL__}
+					</li>
+				{/if}
 				{#each links as { route, label } (route)}
 					<li class="wide:flex-none flex-auto">
 						<a
