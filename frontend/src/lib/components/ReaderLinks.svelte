@@ -6,6 +6,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { followAccount } from '#lib/accountChange.js';
 	import { type Adding, adding, type Saved } from '#lib/adding.svelte.js';
 	import { track } from '#lib/analytics.svelte.js';
 	import AddingRows from '#lib/components/AddingRows.svelte';
@@ -70,7 +71,7 @@
 	// Changes with every new list, so that a late answer for an older one is dropped.
 	let generation = 0;
 
-	const keeper = new Keeper(() => account);
+	const keeper = new Keeper(() => account, 'addresses');
 
 	async function retry(button: HTMLElement) {
 		if (retrying) return;
@@ -103,6 +104,23 @@
 		else if (!signedOut(result.error) && !list) failed = true;
 	}
 
+	/** Takes the links off the screen, and drops the answers on their way. */
+	function drop() {
+		generation++;
+		list = undefined;
+		failed = loadingMore = moreFailed = false;
+		rowErrors = {};
+		confirmingDelete = false;
+		deleting = undefined;
+	}
+
+	/** Signed out or another account, in another tab: nothing of the one before stays. */
+	function clear() {
+		drop();
+		address = notice = '';
+		problem = undefined;
+	}
+
 	// Of one account. Without the server there is none to show.
 	const current = $derived(account);
 	const away = $derived(offline);
@@ -111,13 +129,8 @@
 		const next = current;
 		const unreachable = away;
 		untrack(() => {
-			if (unreachable || (owner !== undefined && next !== owner)) {
-				generation++;
-				list = undefined;
-				failed = false;
-				rowErrors = {};
-				confirmingDelete = false;
-			}
+			if (owner !== undefined && next !== owner) clear();
+			else if (unreachable) drop();
 			owner = next;
 			if (!unreachable) void load();
 		});
@@ -234,9 +247,15 @@
 	onMount(() => {
 		const clock = setInterval(() => (now = Date.now()), 60_000);
 		const leave = adding.listen(answered);
+		const unfollow = followAccount(
+			() => account,
+			clear,
+			() => !offline && load()
+		);
 		return () => {
 			clearInterval(clock);
 			leave();
+			unfollow();
 		};
 	});
 
@@ -285,8 +304,10 @@
 		removing.push(item.id);
 		delete rowErrors[item.id];
 		say('');
+		const seen = generation;
 		const result = await deleteSaved(fetch, item.id);
 		removing.splice(removing.indexOf(item.id), 1);
+		if (seen !== generation) return;
 		// not_found: it is already gone.
 		if (!result.ok && result.error !== 'not_found') {
 			if (!signedOut(result.error)) rowErrors[item.id] = true;

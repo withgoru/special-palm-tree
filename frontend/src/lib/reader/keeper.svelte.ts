@@ -7,6 +7,7 @@ import { resolve } from '$app/paths';
 import { track } from '#lib/analytics.svelte.js';
 import type { Item } from '#lib/items.js';
 import { keep } from '#lib/reader/keep.js';
+import { articleQuery } from '#lib/reader/path.js';
 import { keptArticles, soon, watch } from '#lib/reader/store.js';
 
 export class Keeper {
@@ -16,10 +17,15 @@ export class Keeper {
 	#errors = $state<Record<number, string>>({});
 	#justKept = $state<number>();
 	#account: () => string | undefined;
+	#from: 'addresses' | undefined;
 
-	/** Made while a component is set up. account: undefined if none is known. */
-	constructor(account: () => string | undefined) {
+	/**
+	 * Made while a component is set up. account: undefined if none is known. from: the tab of
+	 * /reader these rows are on, if they are.
+	 */
+	constructor(account: () => string | undefined, from?: 'addresses') {
 		this.#account = account;
+		this.#from = from;
 		$effect(() => {
 			void this.#read();
 		});
@@ -60,7 +66,7 @@ export class Keeper {
 		const id = this.#kept.get(item.url);
 		if (id !== undefined) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
-			void goto(`${resolve('/reader')}?item=${encodeURIComponent(id)}`);
+			void goto(`${resolve('/reader')}${articleQuery(id, this.#from)}`);
 			return;
 		}
 		// The server takes one at a time.

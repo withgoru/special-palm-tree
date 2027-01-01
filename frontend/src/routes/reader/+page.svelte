@@ -17,6 +17,7 @@
 	import { webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { articleQuery } from '#lib/reader/path.js';
 	import {
 		getArticle,
 		listArticles,
@@ -69,8 +70,7 @@
 			maximumFractionDigits: 1
 		}).format(megabytes && Math.max(0.1, megabytes));
 	});
-	const address = (id: string) =>
-		`${resolve('/reader')}?item=${encodeURIComponent(id)}&tab=offline`;
+	const address = (id: string) => `${resolve('/reader')}${articleQuery(id, 'offline')}`;
 	// From an article back to the tab it was opened from.
 	const back = $derived(asTab ? `${resolve('/reader')}?tab=${tab}` : resolve('/reader'));
 
