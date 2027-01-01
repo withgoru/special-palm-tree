@@ -7,11 +7,13 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { Adder, type Adding, type Saved } from '#lib/adding.svelte.js';
 	import { track } from '#lib/analytics.svelte.js';
+	import AddingRows from '#lib/components/AddingRows.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { takeFocus } from '#lib/focus.js';
-	import { alreadySaved, saveProblem, saveUrl, webUrl } from '#lib/items.js';
+	import { alreadySaved, domainOf, isNaver, saveProblem, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { keep, keepProblem } from '#lib/reader/keep.js';
 	import { keptArticles, soon, watch } from '#lib/reader/store.js';
@@ -19,13 +21,16 @@
 	let {
 		account,
 		offline,
-		onretry
+		onretry,
+		listed = $bindable(false)
 	}: {
 		/** Of this device's articles. Undefined: none is known, nothing can be kept. */
 		account?: string;
 		offline: boolean;
 		/** Asks the server again. Only when the device has a network but the server gave no answer. */
 		onretry?: () => Promise<unknown>;
+		/** Whether anything added shows. */
+		listed?: boolean;
 	} = $props();
 
 	interface Link {
@@ -37,9 +42,10 @@
 	}
 
 	let address = $state('');
-	let saving = $state(false);
 	let problem = $state<string>();
 	let notice = $state('');
+	// The notice is also on a row, so it is for a screen reader only.
+	let unseen = $state(false);
 	let links = $state<Link[]>([]);
 	let input = $state<HTMLInputElement | null>(null);
 	// The id of each kept article by its address.
@@ -76,6 +82,7 @@
 	/** Signed out or another account: the links were that of the one before. */
 	function clear() {
 		links = [];
+		adder.clear();
 		errors = {};
 		address = notice = '';
 		problem = undefined;
@@ -97,46 +104,79 @@
 		})
 	);
 
-	async function save(event: SubmitEvent) {
+	function say(text: string, hidden = false) {
+		notice = text;
+		unseen = hidden;
+	}
+
+	function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || offline) return;
-		notice = '';
+		if (offline) return;
 		const url = address.trim();
-		if (!url) {
-			problem = 'blocked_url';
-			input?.focus();
-			return;
+		if (!url) problem = 'blocked_url';
+		else {
+			address = '';
+			problem = undefined;
+			say(m.adding_started({ site: domainOf(url) }), true);
+			adder.add(url);
 		}
-		saving = true;
-		problem = undefined;
-		const asked = account;
-		const result = await saveUrl(fetch, url, false);
-		saving = false;
-		if (asked !== account) return;
+		// Ready for the next address.
+		input?.focus();
+	}
+
+	async function answered(result: Saved, row: Adding) {
 		const found = alreadySaved(result);
 		let link: Link;
 		if (result.ok) {
 			track('url_save');
 			const { id, url, title } = result.data;
 			link = { id, url, title: title === url ? '' : title };
-			notice = m.url_saved();
+			say(m.url_saved());
 		} else if (found) {
 			link = { ...found, title: '' };
-			notice = saveProblem('already_saved');
+			say(saveProblem('already_saved'));
 		} else {
 			if (result.error === 'unauthorized') return void goto(resolve('/login'));
-			problem = result.error;
-			await tick();
-			input?.focus();
-			return;
+			const reason = saveProblem(result.error);
+			say(m.adding_failed({ site: domainOf(row.url), reason }), true);
+			return result.error;
 		}
-		address = '';
+		const focused = document.getElementById(`adding-${row.key}`)?.contains(document.activeElement);
 		// A title that is known already stays.
 		const before = links.find((each) => each.id === link.id);
 		links = [
 			{ ...link, title: link.title || before?.title || '' },
 			...links.filter((each) => each !== before)
 		];
+		if (focused) {
+			await tick();
+			document.getElementById(`added-${link.id}`)?.focus();
+		}
+	}
+
+	const adder = new Adder(false, answered);
+	$effect(() => {
+		listed = links.length > 0 || adder.rows.length > 0;
+	});
+
+	function resend(row: Adding) {
+		if (offline) return;
+		say(m.adding_started({ site: domainOf(row.url) }), true);
+		adder.retry(row.key);
+		// Its buttons are gone.
+		document.getElementById(`adding-${row.key}`)?.focus();
+	}
+
+	function edit(row: Adding) {
+		address = row.url;
+		problem = undefined;
+		adder.remove(row.key);
+		input?.focus();
+	}
+
+	function dismiss(row: Adding) {
+		adder.remove(row.key);
+		input?.focus();
 	}
 
 	async function keepLink(link: Link) {
@@ -176,7 +216,6 @@
 	submit={m.url_submit()}
 	bind:value={address}
 	bind:input
-	{saving}
 	bind:problem
 	disabled={offline}
 	describedby={offline ? 'reader-add-offline' : undefined}
@@ -200,21 +239,28 @@
 		</Button>
 	{/if}
 </UrlForm>
-<p class="text-muted-foreground text-sm" role="status">{notice}</p>
+<p class={['text-muted-foreground text-sm', unseen && 'sr-only']} role="status">{notice}</p>
 
-{#if links.length}
+{#if links.length || adder.rows.length}
 	<h2 id="reader-added" class="text-muted-foreground mt-1 text-[0.8125rem]">
 		{m.reader_add_list()}
 	</h2>
-	<ul class="mb-4 flex flex-col gap-1" aria-labelledby="reader-added">
+	<AddingRows rows={adder.rows} onretry={resend} onedit={edit} ondismiss={dismiss} />
+	<ul class="flex flex-col gap-1" aria-labelledby="reader-added">
 		{#each rows as { link, title, done } (link.id)}
-			<li class="py-1">
+			<li id="added-{link.id}" tabindex="-1" class="min-w-0 py-1">
 				<bdi class="font-heading block text-[0.9375rem] font-semibold [overflow-wrap:anywhere]">
 					{title}
 				</bdi>
-				<div class="flex flex-wrap items-center gap-x-2">
+				{#if link.title}
+					<p class="text-muted-foreground truncate text-sm" title={link.url}>
+						<bdi>{link.url}</bdi>
+					</p>
+				{/if}
+				<div class="flex flex-wrap items-center gap-x-3">
 					<span class="text-muted-foreground text-sm">{m.nav_links()}</span>
-					{#if account}
+					<!-- A Naver link is not fetched, so it cannot be kept. -->
+					{#if account && !isNaver(link.url)}
 						<!-- One button in every state, so that it keeps the focus. -->
 						<Button
 							variant="ghost"
@@ -230,23 +276,24 @@
 							{keeping === link.id ? m.reader_keeping() : done ? m.reader_kept() : m.reader_keep()}
 						</Button>
 					{/if}
+					{#if webUrl(link.url)}
+						<!-- The page's own address, not a route of this app. -->
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							href={webUrl(link.url)}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="text-primary flex min-h-11 items-center text-sm font-medium hover:underline"
+							aria-label={m.link_open_of({ title })}
+						>
+							{m.link_open()}
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/if}
 				</div>
 				<div aria-live="polite">
 					{#if errors[link.id] !== undefined}
 						<p class="text-destructive text-sm">{keepProblem(errors[link.id])}</p>
-						{#if webUrl(link.url)}
-							<!-- The page's own address, not a route of this app. -->
-							<!-- eslint-disable svelte/no-navigation-without-resolve -->
-							<a
-								href={webUrl(link.url)}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="text-primary flex min-h-11 w-fit items-center text-sm underline"
-							>
-								{m.reader_original()}
-							</a>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						{/if}
 					{:else if justKept === link.id}
 						<p class="sr-only">{m.reader_kept_done()}</p>
 					{/if}
@@ -254,4 +301,7 @@
 			</li>
 		{/each}
 	</ul>
+	<a href={resolve('/links')} class="text-primary mb-4 flex min-h-11 w-fit items-center underline">
+		{m.links_go()}
+	</a>
 {/if}

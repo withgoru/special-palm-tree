@@ -78,6 +78,7 @@ describe('ItemRow link', () => {
 		const body = row({ ...link, url: 'https://www.example.com/a' }, { reader });
 
 		expect(body).toContain('<bdi>example.com</bdi>');
+		expect(body).toContain('<bdi>https://www.example.com/a</bdi>');
 		expect(body).toContain('aria-label="Delete: A post"');
 		expect(body).not.toContain('aria-expanded=');
 		expect(body).not.toContain('max-wide:hidden');

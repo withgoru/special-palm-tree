@@ -136,7 +136,6 @@
 	"filter_saved": "저장",
 	"url_label": "페이지 주소",
 	"url_submit": "저장",
-	"url_saving": "제목을 가져오는 중입니다.",
 	"url_saved": "저장했습니다.",
 	"item_save": "저장: {title}",
 	"item_delete": "삭제: {title}",
@@ -293,5 +292,15 @@
 	"link_delete_body_of_post": "같은 주소를 “링크”에 담아 두었습니다. 삭제하면 “링크”에서 지워지며 되돌릴 수 없습니다.",
 	"mark_all_links_body": "이 목록을 불러온 시각까지 담은 링크를 읽음으로 바꿉니다. 되돌릴 수 없습니다.",
 	"reader_read": "읽기",
-	"reader_read_of": "읽기: {title}"
+	"reader_read_of": "읽기: {title}",
+	"adding_list": "저장 중인 주소",
+	"adding_saving": "저장하는 중입니다.",
+	"adding_started": "저장하는 중: {site}",
+	"adding_failed": "저장하지 못했습니다: {site}. {reason}",
+	"adding_retry_of": "다시 시도: {url}",
+	"adding_edit": "주소 고치기",
+	"adding_edit_of": "주소 고치기: {url}",
+	"adding_dismiss": "지우기",
+	"adding_dismiss_of": "지우기: {url}",
+	"links_go": "링크 화면으로"
 }

@@ -136,7 +136,6 @@
 	"filter_saved": "Saved",
 	"url_label": "Page address",
 	"url_submit": "Save",
-	"url_saving": "Fetching the title.",
 	"url_saved": "Saved.",
 	"item_save": "Save: {title}",
 	"item_delete": "Delete: {title}",
@@ -293,5 +292,15 @@
 	"link_delete_body_of_post": "You added this address to Links. Deleting it removes it from Links and cannot be undone.",
 	"mark_all_links_body": "Links added up to when this list was loaded become read. This cannot be undone.",
 	"reader_read": "Read",
-	"reader_read_of": "Read: {title}"
+	"reader_read_of": "Read: {title}",
+	"adding_list": "Addresses being saved",
+	"adding_saving": "Saving…",
+	"adding_started": "Saving {site}",
+	"adding_failed": "Not saved: {site}. {reason}",
+	"adding_retry_of": "Try again: {url}",
+	"adding_edit": "Edit address",
+	"adding_edit_of": "Edit address: {url}",
+	"adding_dismiss": "Dismiss",
+	"adding_dismiss_of": "Dismiss: {url}",
+	"links_go": "Go to Links"
 }

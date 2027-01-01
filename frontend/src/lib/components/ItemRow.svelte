@@ -161,6 +161,10 @@
 				{/if}
 			</div>
 		</div>
+		{#if isLink && url && item.title && item.title !== item.url}
+			<!-- Cut on screen only: the whole address is there to be read out. -->
+			<p class="text-muted-foreground truncate text-sm"><bdi>{item.url}</bdi></p>
+		{/if}
 		{#if item.summary}
 			<p
 				id="summary-{item.id}"

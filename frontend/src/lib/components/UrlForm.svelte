@@ -4,7 +4,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { saveProblem } from '#lib/items.js';
-	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		id,
@@ -13,7 +12,6 @@
 		value = $bindable(),
 		input = $bindable(null),
 		problem = $bindable(),
-		saving,
 		placeholder,
 		disabled = false,
 		describedby,
@@ -28,7 +26,6 @@
 		input?: HTMLInputElement | null;
 		/** The error code of the last try. */
 		problem?: string;
-		saving: boolean;
 		placeholder?: string;
 		disabled?: boolean;
 		/** The id of what says why nothing can be saved. */
@@ -56,26 +53,19 @@
 				required
 				{placeholder}
 				{disabled}
-				readonly={saving}
 				class="disabled:opacity-50"
 				aria-invalid={problem !== undefined}
 				aria-describedby={describedby ?? (problem === undefined ? undefined : `${id}-error`)}
 				oninput={() => (problem = undefined)}
 			/>
 		</div>
-		<Button
-			type="submit"
-			class="min-h-11 flex-auto px-4 text-base sm:flex-none"
-			disabled={saving || disabled}
-		>
-			{problem === '' ? m.retry() : submit}
+		<Button type="submit" class="min-h-11 flex-auto px-4 text-base sm:flex-none" {disabled}>
+			{submit}
 		</Button>
 	</div>
 	<div aria-live="polite">
 		{#if disabled}
 			{@render status?.()}
-		{:else if saving}
-			<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
 		{:else if problem !== undefined}
 			<p id="{id}-error" class="text-destructive text-sm">{saveProblem(problem)}</p>
 		{/if}

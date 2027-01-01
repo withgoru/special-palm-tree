@@ -4,7 +4,9 @@
 	import { Tabs } from 'bits-ui';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { Adder, type Adding, type Saved } from '#lib/adding.svelte.js';
 	import { track } from '#lib/analytics.svelte.js';
+	import AddingRows from '#lib/components/AddingRows.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
 	import UrlForm from '#lib/components/UrlForm.svelte';
@@ -14,11 +16,12 @@
 	import { takeFocus } from '#lib/focus.js';
 	import {
 		deleteSaved,
+		domainOf,
 		type Item,
 		type ItemPage,
 		listItems,
 		markAllRead,
-		saveUrl,
+		saveProblem,
 		setRead
 	} from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -38,6 +41,8 @@
 	let failed = $state(false);
 	let now = $state(Date.now());
 	let notice = $state('');
+	// The notice is also on a row, so it is for a screen reader only.
+	let unseen = $state(false);
 	let rowErrors = $state<Record<number, string>>({});
 	let loadingMore = $state(false);
 	let moreFailed = $state(false);
@@ -47,12 +52,13 @@
 	let heading = $state<HTMLHeadingElement>();
 	let markButton = $state<HTMLButtonElement | null>(null);
 	let moreButton = $state<HTMLButtonElement | null>(null);
+	// Readings of the first page that have not answered.
+	let reading = 0;
 	// Changes with every new list, so that a late answer for an older one is dropped.
 	let generation = 0;
 	const changing: number[] = [];
 	let focusNext = false;
 	let address = $state('');
-	let saving = $state(false);
 	let saveError = $state<string>();
 	let input = $state<HTMLInputElement | null>(null);
 	let deleting = $state<Item>();
@@ -84,7 +90,9 @@
 		}
 		loadingMore = false;
 		moreFailed = false;
+		reading++;
 		const result = await read();
+		reading--;
 		if (seen !== generation) return;
 		now = Date.now();
 		if (result.ok) {
@@ -147,7 +155,7 @@
 		};
 		changing.push(item.id);
 		delete rowErrors[item.id];
-		notice = '';
+		say('');
 		item.read = value;
 		count(value ? -1 : 1);
 		const result = await setRead(fetch, item.id, value);
@@ -178,7 +186,7 @@
 	function choose(value: string) {
 		if (value === tab) return;
 		tab = value as typeof tab;
-		notice = '';
+		say('');
 		void load();
 	}
 
@@ -188,38 +196,89 @@
 		void run();
 	}
 
-	async function save(event: SubmitEvent) {
+	function say(text: string, hidden = false) {
+		notice = text;
+		unseen = hidden;
+	}
+
+	function send(url: string) {
+		say(m.adding_started({ site: domainOf(url) }), true);
+		adder.add(url);
+	}
+
+	function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving) return;
-		notice = '';
 		const url = address.trim();
-		if (!url) {
-			saveError = 'blocked_url';
-			input?.focus();
-			return;
+		if (!url) saveError = 'blocked_url';
+		else {
+			address = '';
+			saveError = undefined;
+			send(url);
 		}
-		const form = event.currentTarget as HTMLFormElement;
-		saving = true;
-		saveError = undefined;
-		const result = await saveUrl(fetch, url);
-		saving = false;
+		// Ready for the next address.
+		input?.focus();
+	}
+
+	/** Where a stored link goes in the list on screen. False: only the server can tell. */
+	function place(item: Item) {
+		if (!list || reading) return false;
+		const others = list.items.filter((each) => each.id !== item.id);
+		let index = others.findIndex(
+			(each) => each.time < item.time || (each.time === item.time && each.id < item.id)
+		);
+		if (index < 0) {
+			if (list.next_cursor) return false;
+			index = others.length;
+		}
+		if (others.length === list.items.length && list.unread != null) list.unread++;
+		others.splice(index, 0, item);
+		list.items = others;
+		// "Read all" covers what is on screen.
+		list.time = Math.max(list.time, item.time);
+		return true;
+	}
+
+	async function answered(result: Saved, row: Adding) {
 		if (!result.ok) {
 			if (signedOut(result.error)) return;
-			saveError = result.error;
 			// The answer of an earlier try may have been lost.
 			if (result.error === 'already_saved') void load(true);
-			await tick();
-			input?.focus();
-			return;
+			const reason = saveProblem(result.error);
+			say(m.adding_failed({ site: domainOf(row.url), reason }), true);
+			return result.error;
 		}
 		track('url_save');
-		address = '';
-		notice = m.link_added();
+		say(m.link_added());
+		const focused = document.getElementById(`adding-${row.key}`)?.contains(document.activeElement);
 		// A bookmarked post that was read stays read: only "all" shows it.
-		if (result.data.read) tab = 'all';
-		await load(true);
-		await tick();
-		takeFocus(input, form);
+		const hidden = result.data.read && tab === 'unread';
+		if (hidden) tab = 'all';
+		if (hidden || !place(result.data)) await load(true);
+		if (focused) {
+			await tick();
+			document.getElementById(`item-${result.data.id}`)?.focus();
+		}
+	}
+
+	const adder = new Adder(true, answered);
+
+	function retry(row: Adding) {
+		say(m.adding_started({ site: domainOf(row.url) }), true);
+		adder.retry(row.key);
+		// Its buttons are gone.
+		document.getElementById(`adding-${row.key}`)?.focus();
+	}
+
+	function edit(row: Adding) {
+		address = row.url;
+		saveError = undefined;
+		adder.remove(row.key);
+		input?.focus();
+	}
+
+	function dismiss(row: Adding) {
+		adder.remove(row.key);
+		input?.focus();
 	}
 
 	function askDelete(item: Item, opener: HTMLElement) {
@@ -233,7 +292,7 @@
 		if (removing.includes(item.id)) return;
 		removing.push(item.id);
 		delete rowErrors[item.id];
-		notice = '';
+		say('');
 		const result = await deleteSaved(fetch, item.id);
 		removing.splice(removing.indexOf(item.id), 1);
 		// not_found: it is already gone.
@@ -242,7 +301,7 @@
 			return;
 		}
 		if (result.ok) track('item_unsave');
-		notice = m.item_deleted();
+		say(m.item_deleted());
 		await forget(item.id);
 	}
 
@@ -267,7 +326,7 @@
 		if (!list || markingAll) return;
 		markingAll = true;
 		markFailed = undefined;
-		notice = '';
+		say('');
 		const seen = generation;
 		const result = await markAllRead(fetch, 'links', undefined, list.time);
 		markingAll = false;
@@ -275,7 +334,7 @@
 			if (!signedOut(result.error) && seen === generation) markFailed = result.error;
 			return;
 		}
-		notice = m.marked_all();
+		say(m.marked_all());
 		await load();
 		// The button that had the focus is gone once nothing is unread.
 		await tick();
@@ -314,13 +373,13 @@
 	bind:value={address}
 	bind:input
 	bind:problem={saveError}
-	{saving}
 	onsubmit={save}
 />
 
-<p class="text-muted-foreground text-sm" role="status">{notice}</p>
+<p class={['text-muted-foreground text-sm', unseen && 'sr-only']} role="status">{notice}</p>
 
 {#snippet content()}
+	<AddingRows rows={adder.rows} onretry={retry} onedit={edit} ondismiss={dismiss} />
 	{#if failed}
 		<p class="mt-4" role="alert">{m.error_failed()}</p>
 		<Button class="mt-4 min-h-11" onclick={() => fromGone(load)}>{m.retry()}</Button>
@@ -334,6 +393,8 @@
 				</div>
 			{/each}
 		</div>
+	{:else if list.items.length === 0 && !list.next_cursor && adder.rows.length}
+		<!-- What is on its way says enough. -->
 	{:else if list.items.length === 0 && !list.next_cursor}
 		{#if tab === 'unread'}
 			<p class="mt-4">{m.links_all_read()}</p>
