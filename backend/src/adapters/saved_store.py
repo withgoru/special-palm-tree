@@ -174,9 +174,7 @@ def finish_link(
                 # so that saving the short link again is refused.
                 if other is None or other.id == item_id:
                     url = link.address
-                    con.execute(
-                        "UPDATE items SET url = ? WHERE id = ?", (url, item_id)
-                    )
+                    con.execute("UPDATE items SET url = ? WHERE id = ?", (url, item_id))
             con.execute(
                 "UPDATE items SET title = ?, summary = ? WHERE id = ?",
                 (link.title or url[:MAX_TITLE], link.summary, item_id),
