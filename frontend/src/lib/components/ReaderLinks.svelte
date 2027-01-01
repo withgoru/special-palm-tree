@@ -11,6 +11,7 @@
 	import { track } from '#lib/analytics.svelte.js';
 	import AddingRows from '#lib/components/AddingRows.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import KeepIconButton from '#lib/components/KeepIconButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { timeText } from '#lib/feeds.js';
@@ -398,24 +399,6 @@
 					</p>
 				{/if}
 				<div class="flex flex-wrap items-center gap-x-3">
-					<!-- A Naver link is not fetched, so it cannot be kept. -->
-					{#if state && !isNaver(item.url)}
-						<!-- One button in every state, so that it keeps the focus. -->
-						<Button
-							variant="ghost"
-							class="text-primary min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline aria-disabled:opacity-50 dark:hover:bg-transparent"
-							aria-label={state.keeping
-								? m.reader_keeping_of({ title })
-								: state.kept
-									? m.reader_read_of({ title })
-									: m.reader_keep_of({ title })}
-							aria-disabled={state.keeping || (item.pending && !state.kept)}
-							aria-describedby={item.pending ? `added-pending-${item.id}` : undefined}
-							onclick={() => !state.keeping && (!item.pending || state.kept) && keepLink(item)}
-						>
-							{state.keeping ? m.reader_keeping() : state.kept ? m.reader_read() : m.reader_keep()}
-						</Button>
-					{/if}
 					{#if webUrl(item.url)}
 						<!-- The page's own address, not a route of this app. -->
 						<!-- eslint-disable svelte/no-navigation-without-resolve -->
@@ -432,16 +415,28 @@
 						</a>
 						<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{/if}
-					<Button
-						variant="ghost"
-						size="icon-lg"
-						class="text-muted-foreground -mr-3 ml-auto min-h-11 min-w-11"
-						aria-label={m.item_delete({ title })}
-						title={m.item_delete({ title })}
-						onclick={(event: MouseEvent) => askDelete(item, event.currentTarget as HTMLElement)}
-					>
-						<Trash class="size-5" aria-hidden="true" />
-					</Button>
+					<div class="-mr-3 ml-auto flex">
+						<!-- A Naver link is not fetched, so it cannot be kept. -->
+						{#if state && !isNaver(item.url)}
+							<KeepIconButton
+								{title}
+								kept={state.kept}
+								keeping={state.keeping}
+								pendingId={item.pending ? `added-pending-${item.id}` : undefined}
+								onpress={() => keepLink(item)}
+							/>
+						{/if}
+						<Button
+							variant="ghost"
+							size="icon-lg"
+							class="text-muted-foreground min-h-11 min-w-11"
+							aria-label={m.item_delete({ title })}
+							title={m.item_delete({ title })}
+							onclick={(event: MouseEvent) => askDelete(item, event.currentTarget as HTMLElement)}
+						>
+							<Trash class="size-5" aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 				<div aria-live="polite">
 					{#if state?.error !== undefined}

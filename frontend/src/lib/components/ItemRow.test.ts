@@ -90,6 +90,22 @@ describe('ItemRow link', () => {
 		expect(row(link, { reader: { ...reader, kept: true } })).toContain('aria-label="Read: A post"');
 	});
 
+	it('has its keep icon just before the trash icon, which a tooltip explains', () => {
+		const download = row(link, { reader });
+		const kept = row(link, { reader: { ...reader, kept: true } });
+		const keeping = row(link, { reader: { ...reader, keeping: true } });
+
+		expect(download).not.toContain('>Keep in Reader<');
+		expect(download.indexOf('Keep in Reader: A post')).toBeLessThan(
+			download.indexOf('Delete: A post')
+		);
+		expect(download).toContain('title="Keep in Reader: A post"');
+		expect(kept).toContain('title="Kept in the Reader · open it"');
+		expect(keeping).toContain('aria-label="Keeping: A post"');
+		expect(keeping).toContain('aria-disabled="true"');
+		expect(keeping).toContain('animate-spin');
+	});
+
 	it('says that it is being read, and cannot be kept until then', () => {
 		const url = 'https://a.com/p';
 		const body = row({ ...link, url, title: url, summary: '', pending: true }, { reader });

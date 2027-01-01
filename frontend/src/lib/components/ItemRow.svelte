@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import KeepIconButton from '#lib/components/KeepIconButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { problemText, timeText } from '#lib/feeds.js';
 	import { keepProblem } from '#lib/reader/keep.js';
@@ -86,31 +87,19 @@
 </script>
 
 {#snippet keepButton(state: NonNullable<typeof reader>)}
-	<!-- One button in every state, so that it keeps the focus. -->
+	<!-- Of a post. One button in every state, so that it keeps the focus. -->
 	<Button
 		variant="ghost"
-		class={[
-			'text-primary relative z-10 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline aria-disabled:opacity-50 dark:hover:bg-transparent',
-			!isLink && '-my-2.5'
-		]}
+		class="text-primary relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline aria-disabled:opacity-50 dark:hover:bg-transparent"
 		aria-label={state.keeping
 			? m.reader_keeping_of({ title })
-			: !state.kept
-				? m.reader_keep_of({ title })
-				: isLink
-					? m.reader_read_of({ title })
-					: m.reader_kept_of({ title })}
-		aria-disabled={state.keeping || (item.pending && !state.kept)}
-		aria-describedby={item.pending ? `pending-${item.id}` : undefined}
-		onclick={() => !state.keeping && (!item.pending || state.kept) && onkeep?.()}
+			: state.kept
+				? m.reader_kept_of({ title })
+				: m.reader_keep_of({ title })}
+		aria-disabled={state.keeping}
+		onclick={() => !state.keeping && onkeep?.()}
 	>
-		{state.keeping
-			? m.reader_keeping()
-			: !state.kept
-				? m.reader_keep()
-				: isLink
-					? m.reader_read()
-					: m.reader_kept()}
+		{state.keeping ? m.reader_keeping() : state.kept ? m.reader_kept() : m.reader_keep()}
 	</Button>
 {/snippet}
 
@@ -230,8 +219,6 @@
 				{m.link_open()}
 			</a>
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
-		{:else if isLink && url && reader}
-			<div class="flex">{@render keepButton(reader)}</div>
 		{/if}
 		<div aria-live="polite">
 			{#if error !== undefined}
@@ -290,6 +277,17 @@
 			>
 				<EditPencil class="size-5" aria-hidden="true" />
 			</Button>
+		{/if}
+		<!-- A Naver link is not fetched, so it cannot be kept. -->
+		{#if isLink && url && reader && !external}
+			<KeepIconButton
+				{title}
+				class="-ml-2"
+				kept={reader.kept}
+				keeping={reader.keeping}
+				pendingId={item.pending ? `pending-${item.id}` : undefined}
+				onpress={() => onkeep?.()}
+			/>
 		{/if}
 		{#if removable}
 			<Button
