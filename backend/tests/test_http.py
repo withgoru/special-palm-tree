@@ -16,9 +16,9 @@ import pytest
 import trustme
 
 from adapters import http
-from adapters.http import Resolve, fetch_bytes, parse_url, resolve_host
+from adapters.http import Resolve, fetch_bytes, fetch_page, parse_url, resolve_host
 from core.feed import FeedError
-from core.fetch import MAX_BYTES, is_allowed, is_public_address
+from core.fetch import MAX_BYTES, Stopped, is_allowed, is_public_address
 
 PUBLIC = "93.184.216.34"
 PUBLIC_V6 = "2606:2800:220:1::1"
@@ -71,6 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         status, headers, body = 200, {}, b"hello"
         redirects = {
             "/redirect": "/",
+            "/elsewhere": "http://stopped.test/post",
             "/metadata": "http://169.254.169.254/latest",
             "/internal": "http://internal.test/",
             "/loop": "/loop",
@@ -395,3 +396,35 @@ def test_reports_the_content_type_after_redirects(port: int) -> None:
 
     assert typed.content_type == "text/html; charset=euc-kr"
     assert plain.content_type is None
+
+
+def test_a_stopped_redirect_target_is_not_requested(port: int) -> None:
+    dialer = Dialer(port)
+
+    with pytest.raises(Stopped) as error:
+        asyncio.run(
+            fetch_page(
+                "http://feed.test/elsewhere",
+                stop=lambda url: url.host == "stopped.test",
+                resolve=answers([PUBLIC]),
+                dial=dialer,
+            )
+        )
+
+    assert error.value.url == "http://stopped.test/post"
+    assert str(error.value) == "not_read"
+    assert [path for path, _, _ in Handler.seen] == ["/elsewhere"]
+    assert dialer.calls == [(PUBLIC, 80)]
+
+
+def test_head_only_cuts_a_big_body(port: int) -> None:
+    page = asyncio.run(
+        fetch_page(
+            "http://feed.test/big",
+            head_only=True,
+            resolve=answers([PUBLIC]),
+            dial=Dialer(port),
+        )
+    )
+
+    assert len(page.body) == MAX_BYTES

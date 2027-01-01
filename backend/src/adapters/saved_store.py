@@ -11,6 +11,7 @@ from core.saved import (
     MAX_SAVED,
     SAVE_WINDOW,
     SAVES_PER_HOUR,
+    canonical_address,
     saved_key,
     with_fragment,
 )
@@ -29,7 +30,7 @@ def key_of(url: str, item_id: int) -> str:
     if not url:
         return saved_key(f"item:{item_id}")
     try:
-        url = with_fragment(parse_url(url, None).href, url)
+        url = canonical_address(with_fragment(parse_url(url, None).href, url))
     except ValueError:
         pass
     return saved_key(url)
@@ -38,13 +39,19 @@ def key_of(url: str, item_id: int) -> str:
 def saved_by_key(
     con: sqlite3.Connection, user_id: int, keys: list[str]
 ) -> dict[str, Saved]:
-    marks = ",".join("?" * len(keys))
+    # A row stored before canonical_address, or a copy of a post, can have the key
+    # of another form of its address. A user has at most MAX_SAVED rows.
     rows = con.execute(
-        "SELECT dedupe_key, id, source_item_id IS NULL FROM items "  # noqa: S608
-        f"WHERE owner_id = ? AND feed_id IS NULL AND dedupe_key IN ({marks})",
-        (user_id, *keys),
+        "SELECT dedupe_key, id, source_item_id IS NULL, CASE "
+        "WHEN url LIKE '%?%' OR url LIKE '%naver.com%' THEN url ELSE '' END "
+        "FROM items WHERE owner_id = ? AND feed_id IS NULL",
+        (user_id,),
     ).fetchall()
-    return {row[0]: Saved(row[1], bool(row[2])) for row in rows}
+    found = {row[0]: Saved(row[1], bool(row[2])) for row in rows}
+    for _, item_id, direct, url in rows:
+        if url:
+            found.setdefault(key_of(url, item_id), Saved(item_id, bool(direct)))
+    return {key: found[key] for key in keys if key in found}
 
 
 def _check_limit(con: sqlite3.Connection, user_id: int) -> None:
@@ -89,15 +96,16 @@ def add_url(
     title: str,
     now: int,
     notify: bool = True,
+    summary: str = "",
 ) -> int:
     """Store a direct save, with its delivery, if wanted, in the same transaction."""
     key = saved_key(address)
     with write(con):
         _check_new(con, user_id, key)
         ((item_id,),) = con.execute(
-            "INSERT INTO items (owner_id, dedupe_key, url, title, created_at) "
-            "VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (user_id, key, address, title, now),
+            "INSERT INTO items (owner_id, dedupe_key, url, title, summary, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (user_id, key, address, title, summary, now),
         ).fetchall()
         if notify:
             queue_saved(con, user_id, item_id, now)

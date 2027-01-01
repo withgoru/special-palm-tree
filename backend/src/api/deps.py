@@ -13,7 +13,7 @@ from adapters.config import Settings
 from adapters.db import connect
 from adapters.services import Post
 from core.auth import token_hash
-from core.fetch import Fetch
+from core.fetch import LinkFetch
 
 SESSION_COOKIE = "__Host-session"
 CHALLENGE_COOKIE = "__Host-challenge"
@@ -35,7 +35,7 @@ class Context:
     settings: Settings
     post: Post
     now: Callable[[], int]
-    fetch: Fetch
+    fetch: LinkFetch
     # Users whose page is being fetched for a save: one at a time each.
     saving: set[int] = field(default_factory=set[int])
     # Users whose page is being fetched for the reader: also one at a time each.

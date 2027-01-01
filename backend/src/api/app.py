@@ -17,7 +17,7 @@ from adapters.http import fetch_page
 from adapters.services import Post, post
 from api import auth, feeds, items, me, reader
 from api.deps import ApiError, Context, Ctx
-from core.fetch import Fetch
+from core.fetch import LinkFetch
 from core.origin import is_own_origin
 
 router = APIRouter(prefix="/api")
@@ -80,7 +80,7 @@ def create_app(
     settings: Settings,
     send: Post = post,
     now: Callable[[], int] = _clock,
-    fetch: Fetch | None = None,
+    fetch: LinkFetch | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     fetch = fetch or partial(fetch_page, service_domain=settings.service_domain)

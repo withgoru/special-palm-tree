@@ -16,6 +16,7 @@ from adapters.db import connect
 from adapters.feed_store import Refused, subscription
 from adapters.http import parse_url
 from adapters.item_store import (
+    SUMMARY_CHARS,
     Cursor,
     Item,
     View,
@@ -35,7 +36,7 @@ from adapters.saved_store import (
 from api.deps import ApiError, Context, Ctx, CurrentUser, Db
 from core.feed import FeedError
 from core.items import MAX_TITLE, MAX_URL
-from core.saved import find_title, saved_address
+from core.saved import find_link, saved_address
 
 router = APIRouter(prefix="/api/items")
 
@@ -119,7 +120,7 @@ def list_items(
 
 @router.post("", status_code=201)
 async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
-    """Store an address with the title of its page. It is never logged."""
+    """Store an address with what its page says of it. It is never logged."""
     parse = partial(parse_url, service_domain=ctx.settings.service_domain)
     try:
         address = saved_address(body.url, parse)
@@ -134,21 +135,26 @@ async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
             _with_db, ctx, lambda con: reserve(con, user.id, address, ctx.now())
         )
         try:
-            title = await find_title(address, ctx.fetch)
+            link = await find_link(address, ctx.fetch)
         except FeedError as error:
             raise ApiError(400, error.code) from None
-        title = title or address[:MAX_TITLE]
+        # A Naver short link is stored as the post that it leads to.
+        address, summary = link.address, link.summary
+        title = link.title or address[:MAX_TITLE]
         now = ctx.now()
         item_id = await run_in_threadpool(
             _with_db,
             ctx,
-            lambda con: add_url(con, user.id, address, title, now, body.notify),
+            lambda con: add_url(
+                con, user.id, address, title, now, body.notify, summary
+            ),
         )
     except Refused as error:
         raise _refused(error) from None
     finally:
         ctx.saving.discard(user.id)
-    item = Item(item_id, None, "", address, title, "", now, False, item_id, True)
+    shown = summary[:SUMMARY_CHARS]
+    item = Item(item_id, None, "", address, title, shown, now, False, item_id, True)
     return asdict(item)
 
 
