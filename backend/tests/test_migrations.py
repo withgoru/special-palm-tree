@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -155,3 +156,30 @@ def test_deleted_id_is_not_reused(db: sqlite3.Connection, table: str) -> None:
     first = db.execute(insert, ("a",)).lastrowid
     db.execute(f"DELETE FROM {table} WHERE id = ?", (first,))  # noqa: S608
     assert db.execute(insert, ("b",)).lastrowid != first
+
+
+def test_what_was_saved_by_address_becomes_a_link(tmp_path: Path) -> None:
+    before = tmp_path / "before"
+    before.mkdir()
+    for path in MIGRATIONS:
+        if path.name < "0005":
+            (before / path.name).write_text(path.read_text())
+    with closing(connect(tmp_path / "old.db")) as con:
+        migrate(con, before)
+        con.executescript(
+            """
+            INSERT INTO users (id, email) VALUES (1, 'a@example.com');
+            INSERT INTO feeds (id, url) VALUES (1, 'https://example.com/feed');
+            INSERT INTO items (id, feed_id, dedupe_key) VALUES (1, 1, 'post');
+            INSERT INTO items (id, owner_id, dedupe_key) VALUES (2, 1, 'direct');
+            INSERT INTO items (id, owner_id, dedupe_key, source_item_id)
+                VALUES (3, 1, 'copy', 1);
+            INSERT INTO items (id, owner_id, dedupe_key, summary)
+                VALUES (4, 1, 'orphan', 'text');
+            """
+        )
+
+        migrate(con)
+
+        rows = con.execute("SELECT id FROM items WHERE is_link = 1").fetchall()
+    assert rows == [(2,)]
