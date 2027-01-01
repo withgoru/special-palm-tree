@@ -1,7 +1,7 @@
 """Saved URLs and saved copies of posts in SQLite. Callers pass the time."""
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from adapters.db import write
 from adapters.delivery_store import queue_saved
@@ -25,6 +25,7 @@ RATE_KIND = "url_save"
 class Saved:
     id: int
     direct: bool  # not a copy of a post: removing it needs a confirmation
+    link: bool = False  # an address added by hand
 
 
 def key_of(url: str, item_id: int) -> str:
@@ -45,14 +46,15 @@ def saved_by_key(
     # of another form of its address. A user has at most MAX_SAVED rows.
     rows = con.execute(
         "SELECT dedupe_key, id, source_item_id IS NULL, CASE "
-        "WHEN url LIKE '%?%' OR url LIKE '%naver.com%' THEN url ELSE '' END "
+        "WHEN url LIKE '%?%' OR url LIKE '%naver.com%' THEN url ELSE '' END, is_link "
         "FROM items WHERE owner_id = ? AND feed_id IS NULL",
         (user_id,),
     ).fetchall()
-    found = {row[0]: Saved(row[1], bool(row[2])) for row in rows}
-    for _, item_id, direct, url in rows:
+    found = {row[0]: Saved(row[1], bool(row[2]), bool(row[4])) for row in rows}
+    for _, item_id, direct, url, link in rows:
         if url:
-            found.setdefault(key_of(url, item_id), Saved(item_id, bool(direct)))
+            saved = Saved(item_id, bool(direct), bool(link))
+            found.setdefault(key_of(url, item_id), saved)
     return {key: found[key] for key in keys if key in found}
 
 
@@ -72,6 +74,32 @@ def _check_new(con: sqlite3.Connection, user_id: int, key: str) -> None:
         ).fetchone()
         raise Refused("already_saved", {"id": found.id, "url": url})
     _check_limit(con, user_id)
+
+
+def adopt(
+    con: sqlite3.Connection, user_id: int, address: str, now: int
+) -> tuple[int, str, str, str, int, bool] | None:
+    """Turn the post bookmark of an address into a link added now. Nothing is sent.
+
+    It no longer follows its post, and is unread and on top, as what was just added.
+    Returns its id, url, title, summary, time and that it is unread, or None if the
+    address has no bookmark.
+    """
+    key = saved_key(address)
+    with write(con):
+        found = saved_by_key(con, user_id, [key]).get(key)
+        if found is None or found.link:
+            return None
+        url, title, summary = con.execute(
+            "UPDATE items SET is_link = 1, source_item_id = NULL, created_at = ?, "
+            "published_at = NULL WHERE id = ? RETURNING url, title, summary",
+            (now, found.id),
+        ).fetchall()[0]
+        con.execute(
+            "DELETE FROM item_states WHERE user_id = ? AND item_id = ?",
+            (user_id, found.id),
+        )
+    return found.id, url, title, summary, now, False
 
 
 def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> None:
@@ -169,9 +197,23 @@ def finish_link(
             if link.address != url:
                 key = saved_key(link.address)
                 other = saved_by_key(con, user_id, [key]).get(key)
-                # Saved already under what a short link leads to: both rows stay,
-                # each under its own address. The key stays that of what was typed,
-                # so that saving the short link again is refused.
+                # The key stays that of what was typed, so that saving the short
+                # link again is refused. A link already saved under what it leads
+                # to: both rows stay, each under its own address.
+                if other is not None and other.id != item_id and not other.link:
+                    # A post bookmark of it: this link takes its place, with what
+                    # it held, and as with adopt() nothing is sent.
+                    ((title, summary),) = con.execute(
+                        "DELETE FROM items WHERE id = ? RETURNING title, summary",
+                        (other.id,),
+                    ).fetchall()
+                    link = replace(
+                        link,
+                        title=link.title or title,
+                        summary=link.summary or summary,
+                    )
+                    notify = False
+                    other = None
                 if other is None or other.id == item_id:
                     url = link.address
                     con.execute("UPDATE items SET url = ? WHERE id = ?", (url, item_id))

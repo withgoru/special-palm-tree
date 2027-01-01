@@ -14,7 +14,9 @@ const item: Item = {
 	time: 0,
 	read: false,
 	saved_id: null,
-	direct: false
+	direct: false,
+	link: false,
+	pending: false
 };
 
 function row(values: Partial<Item> = {}, props: Partial<ComponentProps<typeof ItemRow>> = {}) {
@@ -66,5 +68,47 @@ describe('ItemRow Reader', () => {
 		expect(body).toContain('This site does not allow keeping it.');
 		expect(body).toContain('Read the original');
 		expect(body).not.toContain('403');
+	});
+});
+
+describe('ItemRow link', () => {
+	const link = { feed_id: null, source: '', saved_id: 1, direct: true, link: true };
+	const reader = { kept: false, keeping: false, done: false };
+
+	it('shows the domain and the description, and is deleted, not unsaved', () => {
+		const body = row({ ...link, url: 'https://www.example.com/a' }, { reader });
+
+		expect(body).toContain('<bdi>example.com</bdi>');
+		expect(body).toContain('<bdi>https://www.example.com/a</bdi>');
+		expect(body).toContain('aria-label="Delete: A post"');
+		expect(body).not.toContain('aria-expanded=');
+		expect(body).not.toContain('max-wide:hidden');
+		expect(body).toContain('aria-label="Keep in Reader: A post"');
+		expect(row(link, { reader: { ...reader, kept: true } })).toContain('aria-label="Read: A post"');
+	});
+
+	it('says that it is being read, and cannot be kept until then', () => {
+		const url = 'https://a.com/p';
+		const body = row({ ...link, url, title: url, summary: '', pending: true }, { reader });
+
+		expect(body).toContain('Getting details');
+		expect(body).toContain('aria-disabled="true"');
+		expect(body).toContain('aria-describedby="pending-1"');
+		expect(row(link, { reader })).not.toContain('Getting details');
+	});
+
+	it.each(['https://naver.com/a', 'https://m.blog.naver.com./someone/1'])(
+		'offers the original only for %s',
+		(url) => {
+			const body = row({ ...link, url }, { reader });
+
+			expect(body).toContain('aria-label="Open original: A post"');
+			expect(body).not.toContain('Reader');
+		}
+	);
+
+	it('keeps the Reader button on a Naver post and on a look-alike link', () => {
+		expect(row({ url: 'https://blog.naver.com/someone/1' }, { reader })).toContain('Keep in');
+		expect(row({ ...link, url: 'https://notnaver.com/a' }, { reader })).toContain('Keep in');
 	});
 });

@@ -87,14 +87,17 @@ def test_saves_an_address_with_its_title_and_sends_it_once(world: World) -> None
     body = response.json()
     assert (body["url"], body["title"], body["feed_id"]) == (URL, URL, None)
     assert (body["saved_id"], body["direct"]) == (body["id"], True)
-    assert get(client)["items"] == [body]
-    assert get(client, filter="saved")["has_saved"] is True
+    assert (body["link"], body["pending"]) == (True, True)
+    assert get(client, filter="links")["items"] == [body]
+    assert get(client)["items"] == []
     # Nothing is fetched or queued while the user waits.
     assert (world.fetched, sent(world)) == ([], [])
 
     assert process(world) == " links=1"
 
-    assert get(client)["items"] == [{**body, "title": "A & B"}]
+    assert get(client, filter="links")["items"] == [
+        {**body, "title": "A & B", "pending": False}
+    ]
     (message,) = sent(world)
     assert message["embeds"][0] == {
         "title": "A & B",
@@ -130,7 +133,7 @@ def test_the_address_is_the_title_when_there_is_none(
 
     assert process(world) == " links=1"
 
-    assert get(client)["items"][0]["title"] == URL
+    assert get(client, filter="links")["items"][0]["title"] == URL
     (message,) = sent(world)
     assert message["embeds"][0]["url"] == URL
     assert process(world) == ""
@@ -193,7 +196,7 @@ def test_a_forbidden_target_found_later_is_not_tried_again(world: World) -> None
     assert process(world) == ""
 
     assert world.fetched == [URL]
-    assert get(client)["items"][0]["title"] == URL
+    assert get(client, filter="links")["items"][0]["title"] == URL
     assert len(sent(world)) == 1
 
 
@@ -214,7 +217,7 @@ def test_hourly_limit(world: World) -> None:
 
     assert code_of(save(client)) == (429, "rate_limited")
     # Removing one does not give an attempt back.
-    client.delete(f"/api/items/{ids(get(client))[0]}")
+    client.delete(f"/api/items/{ids(get(client, filter='links'))[0]}")
     assert code_of(save(client)) == (429, "rate_limited")
     world.time += 3601
     assert save(client).status_code == 201
@@ -341,7 +344,6 @@ def test_saving_a_post_copies_it_without_request_or_delivery(world: World) -> No
         "s",
         True,
     )
-    assert code_of(save(client)) == (409, "already_saved")
 
     assert client.delete(f"/api/items/{post}/save").status_code == 200
     assert client.delete(f"/api/items/{post}/save").status_code == 200
@@ -389,8 +391,9 @@ def test_saved_items_survive_unsubscribing(world: World) -> None:
 
     assert client.delete(f"/api/feeds/{source}").status_code == 200
 
-    assert sorted(ids(get(client))) == [copy, direct]
-    assert sorted(ids(get(client, filter="saved"))) == [copy, direct]
+    assert ids(get(client)) == [copy]
+    assert ids(get(client, filter="saved")) == [copy]
+    assert ids(get(client, filter="links")) == [direct]
 
 
 def test_a_copy_shows_when_its_original_is_emptied(world: World) -> None:
@@ -410,8 +413,12 @@ def test_a_post_of_a_directly_saved_address(world: World) -> None:
     world.sql("UPDATE items SET url = ? WHERE id = ?", URL, post)
     direct = save(client).json()["id"]
 
-    listed = get(client)["items"][-1]
-    assert (listed["saved_id"], listed["direct"]) == (direct, True)
+    (listed,) = get(client)["items"]
+    assert (listed["saved_id"], listed["direct"], listed["link"]) == (
+        direct,
+        True,
+        True,
+    )
     assert code_of(client.delete(f"/api/items/{post}/save")) == (409, "saved_directly")
     assert client.delete(f"/api/items/{direct}").status_code == 200
 
@@ -516,20 +523,60 @@ def test_a_saved_address_answers_with_its_item(world: World) -> None:
     assert response.json() == {"error": "already_saved", "id": saved, "url": URL}
 
 
-def test_a_saved_post_answers_with_the_address_of_the_post(world: World) -> None:
+@pytest.mark.parametrize("notify", [True, False])
+def test_adding_a_bookmarked_address_makes_its_copy_a_link(
+    world: World, notify: bool
+) -> None:
     client = world.client()
-    post = item(world, feed(world, 1), "Post")
+    connect_discord(world)
+    post = item(world, feed(world, 1), "Post", published=5)
     stored = "HTTPS://Example.com:443/post"
-    world.sql("UPDATE items SET url = ? WHERE id = ?", stored, post)
+    world.sql("UPDATE items SET url = ?, summary = 's' WHERE id = ?", stored, post)
+    copy = client.post(f"/api/items/{post}/save").json()["saved_id"]
+    assert read(client, post).status_code == 200
+    world.time += 60
+
+    response = client.post("/api/items", json={"url": URL, "notify": notify})
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["id"], body["url"], body["title"], body["summary"]) == (
+        copy,
+        stored,
+        "Post",
+        "s",
+    )
+    assert (body["direct"], body["link"], body["read"]) == (True, True, False)
+    # As what was just added: unread and of now.
+    assert (body["time"], body["pending"]) == (world.time, False)
+    assert get(client, filter="links")["unread"] == 1
+    assert get(client, filter="links")["items"] == [body]
+    assert get(client, filter="saved")["items"] == []
+    # Nothing is fetched, sent or counted.
+    assert (world.fetched, sent(world)) == ([], [])
+    assert world.sql("SELECT count(*) FROM rate_events") == [(0,)]
+    # The post shows it as saved, and only the link's deletion removes it.
+    (listed,) = get(client, filter="all")["items"]
+    assert (listed["saved_id"], listed["direct"], listed["link"]) == (copy, True, True)
+    assert code_of(client.delete(f"/api/items/{post}/save")) == (409, "saved_directly")
+    assert code_of(save(client)) == (409, "already_saved")
+
+
+def test_another_users_bookmark_is_not_taken(world: World) -> None:
+    client = world.client(2)
+    post = item(world, feed(world, 2), "Post")
+    world.sql("UPDATE items SET url = ? WHERE id = ?", URL, post)
     copy = client.post(f"/api/items/{post}/save").json()["saved_id"]
 
-    assert save(client).json() == {"error": "already_saved", "id": copy, "url": stored}
+    assert save(world.client()).json()["id"] != copy
+    assert world.sql("SELECT is_link FROM items WHERE id = ?", copy) == [(0,)]
 
 
 def test_the_addition_answers_with_the_item_saved_meanwhile(world: World) -> None:
     async def resolve(host: str, port: int) -> list[str]:
         world.sql(
-            "INSERT INTO items (id, owner_id, dedupe_key, url) VALUES (70, 1, ?, ?)",
+            "INSERT INTO items (id, owner_id, dedupe_key, url, is_link) "
+            "VALUES (70, 1, ?, ?, 1)",
             saved_key(URL),
             URL,
         )

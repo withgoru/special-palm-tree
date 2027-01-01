@@ -29,6 +29,8 @@
 	let { data }: { data?: { account?: string; offlineReader?: boolean } } = $props();
 
 	let connected = $state(true);
+	// A link was added above: "nothing is kept" below it would read as a failure.
+	let added = $state(false);
 	const offline = $derived(!connected || !!data?.offlineReader);
 
 	// Undefined while it is read. Of one article or of all, as the address says.
@@ -173,6 +175,7 @@
 	<ReaderAdd
 		account={data?.account}
 		{offline}
+		bind:listed={added}
 		onretry={connected && data?.offlineReader ? invalidateAll : undefined}
 	/>
 </div>
@@ -219,8 +222,10 @@
 		<ReaderArticle {article} />
 	{/if}
 {:else if articles?.length === 0}
-	<p class="mt-4">{m.reader_empty()}</p>
-	<p class="text-muted-foreground mt-2">{m.reader_hint()}</p>
+	{#if !added}
+		<p class="mt-4">{m.reader_empty()}</p>
+		<p class="text-muted-foreground mt-2">{m.reader_hint()}</p>
+	{/if}
 {:else if articles}
 	<p class="text-muted-foreground text-sm">
 		{m.reader_usage({ count: articles.length, limit: MAX_ARTICLES, size })}

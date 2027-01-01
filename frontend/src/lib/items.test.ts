@@ -11,7 +11,8 @@ import {
 	saveUrl,
 	setRead,
 	unsavePost,
-	webUrl
+	webUrl,
+	catchUp
 } from './items';
 
 const answer = (status: number, body: unknown) =>
@@ -119,5 +120,39 @@ describe('byDay', () => {
 			['yesterday', 1],
 			['earlier', 2]
 		]);
+	});
+});
+
+describe('catchUp', () => {
+	const link = (id: number, time: number) => ({ id, time }) as Item;
+	const page = (time: number, items: Item[], next_cursor: string | null = null) => ({
+		items,
+		next_cursor,
+		time,
+		unread: items.length,
+		has_saved: false
+	});
+
+	it('moves the time of "read all" only with every link up to it on screen', () => {
+		const shown = page(1_000_000, [link(1, 999_000)], 'older');
+		// 2 was added elsewhere, 3 here.
+		const fresh = page(1_000_100, [link(3, 1_000_100), link(2, 1_000_050), link(1, 999_000)]);
+
+		const result = catchUp(shown, fresh);
+
+		expect(result.items.map((item) => item.id)).toEqual([3, 2, 1]);
+		expect(result.items[2]).toBe(shown.items[0]);
+		expect(result).toMatchObject({ time: 1_000_100, unread: 3, next_cursor: 'older' });
+		// A late, older answer takes nothing back.
+		expect(catchUp(result, page(1_000_050, [link(2, 1_000_050)]))).toMatchObject({
+			time: 1_000_100,
+			unread: 3
+		});
+	});
+
+	it('starts over when more arrived than one page holds', () => {
+		const fresh = page(200, [link(40, 200)], 'next');
+
+		expect(catchUp(page(100, [link(1, 50)]), fresh)).toBe(fresh);
 	});
 });

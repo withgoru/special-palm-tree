@@ -5,7 +5,7 @@ import { m } from '#lib/paraglide/messages.js';
 
 type Fetch = typeof fetch;
 
-export type Filter = 'unread' | 'all' | 'saved';
+export type Filter = 'unread' | 'all' | 'saved' | 'links';
 export type Day = 'today' | 'yesterday' | 'earlier';
 
 export interface Item {
@@ -22,6 +22,10 @@ export interface Item {
 	saved_id: number | null;
 	/** That item is not a copy of a post: removing it needs a confirmation. */
 	direct: boolean;
+	/** That item is a link: an address added by hand. Links are listed apart. */
+	link: boolean;
+	/** A link whose page the server has yet to read: its title is its address meanwhile. */
+	pending: boolean;
 }
 
 export interface ItemPage {
@@ -42,8 +46,16 @@ const json = (method: string, body: object) => ({
 	body: JSON.stringify(body)
 });
 
-export function listItems(fetcher: Fetch, filter: Filter, feedId?: number, cursor?: string) {
+/** unread: of "links" only; the other filters say it by their name. */
+export function listItems(
+	fetcher: Fetch,
+	filter: Filter,
+	feedId?: number,
+	cursor?: string,
+	unread = false
+) {
 	const query = new URLSearchParams({ filter });
+	if (unread) query.set('unread', 'true');
 	if (feedId !== undefined) query.set('feed_id', String(feedId));
 	if (cursor !== undefined) query.set('cursor', cursor);
 	return call<ItemPage>(fetcher, `/api/items?${query}`, isPage);
@@ -97,8 +109,7 @@ const problems: Record<string, () => string> = {
 	blocked_url: m.save_error_address,
 	already_saved: m.save_error_already,
 	save_limit: m.save_error_limit,
-	rate_limited: m.save_error_rate,
-	save_busy: m.save_error_busy
+	rate_limited: m.save_error_rate
 };
 
 /** The text for an error code of saving. Codes themselves are never shown. */
@@ -109,6 +120,18 @@ export function saveProblem(code: string) {
 /** The address if it may be a link: feed data is not trusted. */
 export function webUrl(url: string) {
 	return /^https?:\/\//i.test(url) && URL.canParse(url) ? url : undefined;
+}
+
+/** The domain of an address as a link row shows it; the address itself if it has none. */
+export function domainOf(url: string) {
+	return webUrl(url) ? new URL(url).hostname.replace(/^www\./, '') : url;
+}
+
+/** Naver refuses to be fetched, so a link there is opened at its source only. */
+export function isNaver(url: string) {
+	if (!webUrl(url)) return false;
+	const host = new URL(url).hostname.replace(/\.$/, '');
+	return host === 'naver.com' || host.endsWith('.naver.com');
 }
 
 /** The group of a time, by the days of this device. */
@@ -129,4 +152,19 @@ export function byDay(items: Item[], now: number) {
 		else groups.push({ day, items: [item] });
 	}
 	return groups;
+}
+
+/**
+ * The list on screen with what arrived since it was read, taken from its first page read again.
+ * Its time, up to which "read all" marks, moves only together with those rows.
+ */
+export function catchUp(list: ItemPage, fresh: ItemPage): ItemPage {
+	const shown = new Set(list.items.map((item) => item.id));
+	// None in common and more to come: rows between the two may be missing.
+	if (fresh.next_cursor && !fresh.items.some((item) => shown.has(item.id))) return fresh;
+	const added = fresh.items.filter((item) => !shown.has(item.id));
+	const items = [...added, ...list.items].sort((a, b) => b.time - a.time || b.id - a.id);
+	// An answer that is older than one already taken adds nothing.
+	if (fresh.time < list.time) return { ...list, items };
+	return { ...list, items, time: fresh.time, unread: fresh.unread };
 }

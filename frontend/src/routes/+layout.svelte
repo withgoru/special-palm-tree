@@ -20,6 +20,7 @@
 
 	const links = [
 		{ route: '/posts', label: m.nav_items },
+		{ route: '/links', label: m.nav_links },
 		{ route: '/feeds', label: m.nav_feeds },
 		{ route: '/reader', label: m.nav_reader },
 		{ route: '/settings', label: m.nav_settings }
@@ -97,11 +98,14 @@
 			class="bg-background wide:static wide:order-none sticky bottom-0 z-10 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
 		>
 			<ul
-				class="wide:justify-start wide:gap-4 wide:px-3 mx-auto flex w-full max-w-[45rem] flex-wrap"
+				class="wide:justify-start wide:gap-4 wide:px-3 @container relative mx-auto flex w-full max-w-[45rem] flex-wrap"
 			>
 				{#if __BUILD_LABEL__}
 					<!-- For telling which version is on screen. -->
-					<li class="text-muted-foreground wide:pl-0 flex items-center pl-2 text-xs">
+					<!-- With large text it sits in the corner, so that it adds no row to the menu. -->
+					<li
+						class="text-muted-foreground wide:pl-0 flex items-center pl-2 text-xs @max-[15rem]:absolute @max-[15rem]:top-0 @max-[15rem]:left-0 @max-[15rem]:leading-none"
+					>
 						{__BUILD_LABEL__}
 					</li>
 				{/if}
@@ -110,7 +114,7 @@
 						<a
 							href={resolve(route)}
 							aria-current={page.url.pathname === resolve(route) ? 'page' : undefined}
-							class="text-muted-foreground aria-[current=page]:text-foreground wide:min-h-11 flex min-h-14 min-w-11 items-center justify-center px-2 text-center aria-[current=page]:font-bold"
+							class="text-muted-foreground aria-[current=page]:text-foreground wide:min-h-11 wide:px-2 flex min-h-14 min-w-11 items-center justify-center px-1 text-center aria-[current=page]:font-bold"
 						>
 							{label()}
 						</a>

@@ -70,7 +70,7 @@ def read_saved(world: World, web: Web, client, url: str = URL) -> dict[str, Any]
     """Save an address, let the job read its page and return what is listed."""
     item_id = save(client, url).json()["id"]  # pyright: ignore
     process(world, web.fetch)
-    items = get(client)["items"]  # pyright: ignore
+    items = get(client, filter="links")["items"]  # pyright: ignore
     return next(entry for entry in items if entry["id"] == item_id)
 
 
@@ -92,6 +92,7 @@ def test_the_description_is_stored_listed_and_sent(world: World) -> None:
     body = read_saved(world, web, client)
 
     assert (body["title"], body["summary"]) == ("Shared", "One & two")
+    assert get(client, filter="links")["items"] == [body]
     (message,) = sent(world)
     assert message["embeds"][0]["description"] == "One & two"
 
@@ -156,20 +157,12 @@ def test_a_redirect_to_a_naver_post_is_not_requested(world: World, target: str) 
     assert code_of(save(client, SHORT)) == (409, "already_saved")
 
 
-@pytest.mark.parametrize("copy", [False, True])
-def test_a_short_link_to_a_saved_post_keeps_its_own_address(
-    world: World, copy: bool
-) -> None:
+def test_a_short_link_to_a_saved_link_keeps_its_own_address(world: World) -> None:
     web = Web()
     web.redirects = {SHORT: POST}
     client = world.client(fetch=web.fetch)
     connect_discord(world)
-    if copy:
-        post = item(world, feed(world, 1), "Post")
-        world.sql("UPDATE items SET url = ? WHERE id = ?", POST, post)
-        first = client.post(f"/api/items/{post}/save").json()["saved_id"]
-    else:
-        first = read_saved(world, web, client, POST)["id"]
+    first = read_saved(world, web, client, POST)["id"]
     sent(world)
 
     second = save(client, SHORT).json()["id"]
@@ -292,9 +285,9 @@ def test_a_copy_stored_under_the_old_key_is_still_found(world: World) -> None:
     )
 
     assert client.post(f"/api/items/{post}/save").json()["saved_id"] == copy
-    assert code_of(save(client, "https://a.com/p")) == (409, "already_saved")
-    assert client.delete(f"/api/items/{post}/save").status_code == 200
-    assert world.sql("SELECT count(*) FROM items WHERE owner_id = 1") == [(0,)]
+    # Added by hand, it becomes a link, which the post cannot remove.
+    assert save(client, "https://a.com/p").json()["id"] == copy
+    assert code_of(client.delete(f"/api/items/{post}/save")) == (409, "saved_directly")
 
 
 def read(client, item_id: int):  # pyright: ignore
@@ -379,3 +372,40 @@ def test_a_head_tag_inside_a_script_does_not_end_it() -> None:
     parts = [b"<head><script>'</head>'</script>", b"<title>t</title>"]
 
     assert head_of(parts)[0] == b"".join(parts)
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_a_short_link_to_a_bookmarked_post_takes_its_place(
+    world: World, found: bool
+) -> None:
+    web = Web()
+    web.redirects = {SHORT: POST}
+    if not found:
+        web.bodies = {}
+    client = world.client(fetch=web.fetch)
+    connect_discord(world)
+    post = item(world, feed(world, 1), "Post")
+    world.sql("UPDATE items SET url = ?, summary = 's' WHERE id = ?", POST, post)
+    client.post(f"/api/items/{post}/save")
+    sent(world)
+
+    link = save(client, SHORT).json()["id"]
+    assert process(world, web.fetch) == " links=1"
+
+    # One row, with what the feed does not give taken from the bookmark.
+    assert world.sql(
+        "SELECT id, url, title, summary, is_link FROM items WHERE owner_id = 1"
+    ) == [
+        (link, POST, "글 제목", "첫 문장 & 둘째", 1)
+        if found
+        else (link, POST, "Post", "s", 1)
+    ]
+    assert get(client, filter="saved")["items"] == []
+    (listed,) = get(client, filter="links")["items"]
+    assert (listed["read"], listed["pending"]) == (False, False)
+    # As when the address itself is added: nothing is sent.
+    assert sent(world) == []
+    (shown,) = get(client, filter="all")["items"]
+    assert (shown["saved_id"], shown["direct"], shown["link"]) == (link, True, True)
+    assert code_of(save(client, SHORT)) == (409, "already_saved")
+    assert code_of(save(client, POST)) == (409, "already_saved")

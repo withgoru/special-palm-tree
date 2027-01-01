@@ -28,10 +28,12 @@ class Item:
     read: bool
     saved_id: int | None = None  # the saved item of this address
     direct: bool = False  # that item is not a copy of a post
+    link: bool = False  # that item is a link: an address added by hand
+    pending: bool = False  # a link whose page is still to be read
 
 
-# "unread" and "all" hold posts and saved items, "saved" the latter only, "links" the
-# addresses the user added by hand.
+# "links" holds the addresses the user added by hand, and nothing else holds them:
+# "unread" and "all" are posts and post bookmarks, "saved" the bookmarks only.
 View = Literal["unread", "all", "saved", "links"]
 # (time, id) of the last item of a page.
 Cursor = tuple[int, int]
@@ -103,22 +105,23 @@ def _saved(
     view: View,
     after: Cursor | None,
     limit: int,
+    unread_only: bool,
 ) -> list[Item]:
     older, values = _after(after)
     conditions = ["items.owner_id = ?", _SHOWN, *older]
     values = [user_id, *values]
-    if view == "links":
-        conditions.append("items.is_link = 1")
-    elif view != "saved":
+    conditions.append(f"items.is_link = {int(view == 'links')}")
+    if view in ("unread", "all"):
         conditions.append(f"NOT {_DOUBLE}")
         values.append(user_id)
-    if view == "unread":
+    if unread_only or view == "unread":
         conditions.append(f"NOT {_READ}")
         values.append(user_id)
     rows = con.execute(
         "SELECT items.id, items.url, items.title, "  # noqa: S608
         f"substr(items.summary, 1, ?), {_TIME} AS time, {_READ}, "
-        "items.source_item_id IS NULL "
+        "items.source_item_id IS NULL, items.is_link, "
+        "items.pending_notify IS NOT NULL "
         f"FROM items WHERE {' AND '.join(conditions)} "
         f"ORDER BY {_TIME} DESC, items.id DESC LIMIT ?",
         (SUMMARY_CHARS, user_id, *values, limit),
@@ -135,6 +138,8 @@ def _saved(
             read=bool(row[5]),
             saved_id=row[0],
             direct=bool(row[6]),
+            link=bool(row[7]),
+            pending=bool(row[8]),
         )
         for row in rows
     ]
@@ -147,7 +152,7 @@ def _mark_saved(con: sqlite3.Connection, user_id: int, items: list[Item]) -> lis
     }
     found = saved_by_key(con, user_id, list(keys.values())) if keys else {}
     return [
-        replace(item, saved_id=saved.id, direct=saved.direct)
+        replace(item, saved_id=saved.id, direct=saved.direct, link=saved.link)
         if item.id in keys and (saved := found.get(keys[item.id]))
         else item
         for item in items
@@ -161,10 +166,12 @@ def page(
     feed_id: int | None,
     after: Cursor | None,
     size: int = PAGE_SIZE,
+    unread_only: bool = False,
 ) -> tuple[list[Item], Cursor | None]:
     """The newest items after the cursor, and the cursor of the next page.
 
     A chosen feed holds its posts only. "saved" and "links" take no feed.
+    unread_only narrows "links"; the other views say it by their name.
     """
     # One more than a page tells whether another page follows.
     limit = size + 1
@@ -173,7 +180,8 @@ def page(
     if not own:
         rows = _posts(con, user_id, view == "unread", feed_id, after, limit)
     if own or feed_id is None:
-        rows += _saved(con, user_id, view, after, limit)
+        links_unread = view == "links" and unread_only
+        rows += _saved(con, user_id, view, after, limit, links_unread)
     rows.sort(key=lambda item: (item.time, item.id), reverse=True)
     items = _mark_saved(con, user_id, rows[:size])
     more = len(rows) > size
@@ -181,9 +189,11 @@ def page(
 
 
 def has_saved(con: sqlite3.Connection, user_id: int) -> bool:
+    """Whether a post is bookmarked. Links do not count."""
     return (
         con.execute(
-            "SELECT 1 FROM items WHERE owner_id = ? LIMIT 1", (user_id,)
+            "SELECT 1 FROM items WHERE owner_id = ? AND is_link = 0 LIMIT 1",
+            (user_id,),
         ).fetchone()
         is not None
     )
@@ -213,7 +223,7 @@ def unread_count(
         values = [user_id] if view == "saved" else [user_id, user_id]
         (saved,) = con.execute(
             "SELECT count(*) FROM items WHERE items.owner_id = ? "  # noqa: S608
-            f"AND {_SHOWN}{double} AND NOT {_READ}",
+            f"AND items.is_link = 0 AND {_SHOWN}{double} AND NOT {_READ}",
             (*values, user_id),
         ).fetchone()
         total += saved
@@ -306,7 +316,7 @@ def read_all(
     if view != "links" and (view == "saved" or feed_id is None):
         parts += [
             f"SELECT items.id FROM items WHERE items.owner_id = ? AND {_SHOWN} "  # noqa: S608
-            "AND items.created_at <= ?",
+            "AND items.is_link = 0 AND items.created_at <= ?",
             "SELECT source.id FROM items AS copy "
             "JOIN items AS source ON source.id = copy.source_item_id "
             "JOIN subscriptions ON subscriptions.feed_id = source.feed_id "
