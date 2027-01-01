@@ -18,7 +18,7 @@ from adapters.webhook_crypto import encrypt
 from api.deps import Context
 from core.feed import FeedError
 from core.fetch import Page
-from core.saved import MAX_SAVED, SAVES_PER_HOUR, page_title, saved_key
+from core.saved import MAX_SAVED, SAVES_PER_HOUR, page_info, saved_key
 
 URL = "https://example.com/post"
 KEY = bytes(32)
@@ -107,7 +107,7 @@ def test_the_address_is_the_title_when_there_is_none(
 
 
 def test_the_fragment_is_kept_and_tells_addresses_apart(world: World) -> None:
-    async def fetch(url: str) -> Page:
+    async def fetch(url: str, **_: object) -> Page:
         return Page(url.split("#")[0], b"<title>t</title>")
 
     client = world.client(fetch=fetch)
@@ -352,7 +352,7 @@ def test_pages_through_posts_and_saved_items(world: World) -> None:
     ],
 )
 def test_page_title(data: bytes, title: str) -> None:
-    assert page_title(data) == title
+    assert page_info(data)[0] == title
 
 
 def test_an_overlong_host_is_refused_before_encoding() -> None:
@@ -399,7 +399,7 @@ def test_a_saved_post_answers_with_the_address_of_the_post(world: World) -> None
 
 
 def test_the_addition_answers_with_the_item_saved_meanwhile(world: World) -> None:
-    async def fetch(url: str) -> Page:
+    async def fetch(url: str, **_: object) -> Page:
         world.sql(
             "INSERT INTO items (id, owner_id, dedupe_key, url) VALUES (70, 1, ?, ?)",
             saved_key(url),

@@ -33,7 +33,7 @@ class Web:
         self.answer: Page | Exception = Page(URL, BODY, content_type="text/html")
         self.fetched: list[str] = []
 
-    async def fetch(self, url: str) -> Page:
+    async def fetch(self, url: str, **_: object) -> Page:
         self.fetched.append(url)
         if isinstance(self.answer, Exception):
             raise self.answer

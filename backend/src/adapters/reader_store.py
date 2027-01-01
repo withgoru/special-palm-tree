@@ -1,9 +1,11 @@
 """What the page relay reads and counts in SQLite. Callers pass the time."""
 
 import sqlite3
+from urllib.parse import urlsplit
 
 from adapters.db import write
 from adapters.feed_store import Refused
+from core.naver import is_naver
 from core.reader import (
     HOUR,
     READS_PER_DAY,
@@ -17,15 +19,18 @@ RATE_KIND = "reader_fetch"
 
 def reserve(
     con: sqlite3.Connection, user_id: int, item_id: int, now: int
-) -> str | None:
-    """Count one fetch and return the address of the item.
+) -> tuple[str, bool] | None:
+    """Count one fetch and return the address of the item and whether it is a link.
+
+    A link is an address the user added by hand. One of Naver is refused, uncounted.
 
     None, and nothing counted, if the item is not a saved one of the user's or a post
     of their feeds, or has no address.
     """
     with write(con):
         row = con.execute(
-            "SELECT url FROM items WHERE id = ? AND url <> '' AND (owner_id = ? "
+            "SELECT url, is_link FROM items "
+            "WHERE id = ? AND url <> '' AND (owner_id = ? "
             "OR EXISTS (SELECT 1 FROM subscriptions "
             "WHERE subscriptions.feed_id = items.feed_id "
             "AND subscriptions.user_id = ?))",
@@ -33,6 +38,10 @@ def reserve(
         ).fetchone()
         if row is None:
             return None
+        url: str = row[0]
+        link = bool(row[1])
+        if link and is_naver(urlsplit(url).hostname or ""):
+            raise Refused("not_readable")
         (hour, day) = con.execute(
             "SELECT count(*) FILTER (WHERE created_at > ?), count(*) "
             "FROM rate_events WHERE user_id = ? AND kind = ? AND created_at > ?",
@@ -52,4 +61,4 @@ def reserve(
             "INSERT INTO rate_events (user_id, kind, created_at) VALUES (?, ?, ?)",
             (user_id, RATE_KIND, now),
         )
-    return row[0]
+    return url, link

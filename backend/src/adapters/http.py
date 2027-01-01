@@ -124,6 +124,8 @@ async def fetch_page(
     *,
     etag: str | None = None,
     last_modified: str | None = None,
+    stop: Callable[[Url], bool] | None = None,
+    head_only: bool = False,
     service_domain: str = "",
     resolve: Resolve = resolve_host,
     dial: httpcore.AsyncNetworkBackend | None = None,
@@ -132,6 +134,7 @@ async def fetch_page(
     """GET a public http(s) URL. Raise FeedError with a classification code.
 
     etag and last_modified make the request conditional.
+    stop and head_only: see fetch_capped.
 
     resolve, dial and ssl_context exist for tests; application code leaves them.
     The address check is not replaceable.
@@ -201,7 +204,14 @@ async def fetch_page(
                             content_type=text(b"content-type"),
                         )
 
-                return await fetch_capped(url, parse, request, bool(conditions))
+                return await fetch_capped(
+                    url,
+                    parse,
+                    request,
+                    bool(conditions),
+                    stop=stop,
+                    head_only=head_only,
+                )
     except TimeoutError as error:
         raise FeedError("timeout") from error
 

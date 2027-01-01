@@ -15,12 +15,18 @@ from adapters.http import error_code
 from adapters.reader_store import reserve
 from api.deps import ApiError, Context, Ctx, CurrentUser
 from api.items import ItemId
+from core.fetch import Stopped, Url
+from core.naver import is_naver
 from core.reader import READS_AT_ONCE, is_html, relay_type
 
 router = APIRouter(prefix="/api/items")
 
 
-def _reserve(ctx: Context, user_id: int, item_id: int) -> str | None:
+def _in_naver(url: Url) -> bool:
+    return is_naver(url.host)
+
+
+def _reserve(ctx: Context, user_id: int, item_id: int) -> tuple[str, bool] | None:
     # Closed before the fetch.
     with closing(connect(ctx.settings.database_path)) as con:
         return reserve(con, user_id, item_id, ctx.now())
@@ -35,17 +41,22 @@ async def item_page(item_id: ItemId, user: CurrentUser, ctx: Ctx) -> Response:
         raise ApiError(429, "reader_busy")
     ctx.reading.add(user.id)
     try:
-        url = await run_in_threadpool(_reserve, ctx, user.id, item_id)
-        if url is None:
+        found = await run_in_threadpool(_reserve, ctx, user.id, item_id)
+        if found is None:
             raise ApiError(404, "not_found")
+        url, link = found
         try:
-            page = await ctx.fetch(url)
+            # A link must not lead to a page of Naver either.
+            page = await ctx.fetch(url, stop=_in_naver if link else None)
+        except Stopped:
+            raise ApiError(422, "not_readable") from None
         except Exception as error:
             # The message of the error could quote the address: only its code is used.
             code = error_code(error)
             raise ApiError(400 if code == "blocked_url" else 422, code) from None
     except Refused as error:
-        raise ApiError(429, str(error)) from None
+        code = str(error)
+        raise ApiError(422 if code == "not_readable" else 429, code) from None
     finally:
         ctx.reading.discard(user.id)
     if not is_html(page.content_type, page.body):

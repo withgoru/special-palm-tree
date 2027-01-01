@@ -15,7 +15,7 @@ from api.app import create_app
 from api.deps import SESSION_COOKIE
 from core.auth import new_token, token_hash
 from core.feed import FeedError
-from core.fetch import Fetch, Page
+from core.fetch import LinkFetch, Page
 from core.subscribe import ADDS_PER_DAY, MAX_FEEDS, MAX_FEEDS_PER_USER
 
 ORIGIN = "https://app.example"
@@ -47,7 +47,7 @@ class World:
         with closing(connect(path)) as con:
             migrate(con)
 
-    async def fetch(self, url: str) -> Page:
+    async def fetch(self, url: str, **_: object) -> Page:
         self.fetched.append(url)
         url = self.redirects.get(url, url)
         body = self.pages.get(url, FeedError("http_404"))
@@ -59,7 +59,7 @@ class World:
         with closing(connect(self.settings.database_path)) as con:
             return con.execute(query, values).fetchall()
 
-    def client(self, user: int = 1, fetch: Fetch | None = None) -> TestClient:
+    def client(self, user: int = 1, fetch: LinkFetch | None = None) -> TestClient:
         token = new_token()
         self.sql(
             "INSERT OR IGNORE INTO users (id, email) VALUES (?, ?)",
@@ -312,7 +312,7 @@ def test_limits_hold_after_a_slow_fetch(world: World) -> None:
     client = world.client()
     world.existing(MAX_FEEDS_PER_USER - 1, subscriber=1)
 
-    async def fetch(url: str) -> Page:
+    async def fetch(url: str, **_: object) -> Page:
         # Another request of the same user finishes while this one waits.
         await asyncio.to_thread(
             world.sql,

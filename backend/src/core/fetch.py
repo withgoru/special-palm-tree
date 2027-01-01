@@ -23,6 +23,8 @@ _TRANSITION = (
 )
 # WHATWG reads a host that ends in a number as IPv4: 2130706433, 0x7f.1, ...
 _NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+# With <body>, so that a "</head>" written inside a script rarely counts.
+_HEAD_END = re.compile(rb"</head\s*>\s*<body[\s/>]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,25 @@ class Page:
     last_modified: str | None = None
     not_modified: bool = False  # 304: the body is empty
     content_type: str | None = None  # the header as received
+
+
+class Stopped(FeedError):
+    """A target that the caller does not want requested."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__("not_read")
+        # Not part of the message, which could be logged.
+        self.url = url
+
+
+class LinkFetch(Protocol):
+    def __call__(
+        self,
+        url: str,
+        *,
+        stop: Callable[[Url], bool] | None = None,
+        head_only: bool = False,
+    ) -> Awaitable[Page]: ...
 
 
 class ConditionalFetch(Protocol):
@@ -113,12 +134,31 @@ async def _read_capped(chunks: AsyncIterator[bytes], limit: int) -> bytes:
     return bytes(body)
 
 
+async def _read_head(chunks: AsyncIterator[bytes], limit: int) -> bytes:
+    """The start of a body: at least its <head>, and no more than limit."""
+    body = bytearray()
+    async for chunk in chunks:
+        seen = max(len(body) - 32, 0)  # the mark may span two chunks
+        body += chunk
+        if len(body) >= limit or _HEAD_END.search(body, seen):
+            break
+    return bytes(body[:limit])
+
+
 async def fetch_capped(
-    url: str, parse: Parse, request: Request, conditional: bool = False
+    url: str,
+    parse: Parse,
+    request: Request,
+    conditional: bool = False,
+    *,
+    stop: Callable[[Url], bool] | None = None,
+    head_only: bool = False,
 ) -> Page:
     """GET url, checking every redirect target before following it.
 
     304 is a success only if the request was conditional.
+    Stopped is raised, before the request, for a target that stop accepts.
+    head_only: a long body is cut after its <head> or at the limit, not refused.
     """
     base: str | None = None
     for _ in range(MAX_REDIRECTS + 1):
@@ -128,6 +168,8 @@ async def fetch_capped(
             raise FeedError("blocked_url") from error
         if not is_allowed(target):
             raise FeedError("blocked_url")
+        if stop and stop(target):
+            raise Stopped(target.href)
         async with request(target.href) as response:
             if response.status in (301, 302, 303, 307, 308) and response.location:
                 url, base = response.location, target.href
@@ -136,9 +178,8 @@ async def fetch_capped(
             if response.status != 200 and not not_modified:
                 wait = response.retry_after if response.status in (429, 503) else None
                 raise FeedError(f"http_{response.status}", wait)
-            body = (
-                b"" if not_modified else await _read_capped(response.chunks, MAX_BYTES)
-            )
+            read = _read_head if head_only else _read_capped
+            body = b"" if not_modified else await read(response.chunks, MAX_BYTES)
             return Page(
                 target.href,
                 body,
