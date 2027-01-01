@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import CopyButton from '#lib/components/CopyButton.svelte';
 	import ShortcutSteps from '#lib/components/ShortcutSteps.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -112,17 +113,6 @@
 		await tick();
 		createButton?.focus();
 	}
-
-	async function copy(text: string) {
-		// Emptied first, so that the same message is announced again.
-		notice = '';
-		try {
-			await navigator.clipboard.writeText(text);
-			notice = m.shortcut_copied();
-		} catch {
-			notice = m.shortcut_copy_failed();
-		}
-	}
 </script>
 
 <section aria-labelledby="shortcut-heading" class="mt-8">
@@ -160,13 +150,7 @@
 				<p class="text-sm">{m.shortcut_secret_once()}</p>
 				<p class="text-muted-foreground mt-2 text-xs">{m.shortcut_secret_label()}</p>
 				<code class="block text-sm break-all select-all">{secret}</code>
-				<Button
-					bind:ref={copyKeyButton}
-					class="mt-2 min-h-11 max-w-full whitespace-normal"
-					onclick={() => copy(secret)}
-				>
-					{m.shortcut_copy_key()}
-				</Button>
+				<CopyButton bind:ref={copyKeyButton} text={secret} label={m.shortcut_copy_key()} />
 			</div>
 		{/if}
 
@@ -243,13 +227,7 @@
 	<div class="bg-muted mt-2 rounded-lg p-3">
 		<p class="text-muted-foreground text-xs">{m.shortcut_address_label()}</p>
 		<code class="block text-sm break-all select-all">{endpoint}</code>
-		<Button
-			variant="outline"
-			class="mt-2 min-h-11 max-w-full whitespace-normal"
-			onclick={() => copy(endpoint)}
-		>
-			{m.shortcut_copy_address()}
-		</Button>
+		<CopyButton text={endpoint} label={m.shortcut_copy_address()} variant="outline" />
 	</div>
 {/snippet}
 
