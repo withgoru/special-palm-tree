@@ -24,6 +24,7 @@
 		type Item,
 		type ItemPage,
 		listItems,
+		markOpened,
 		saveProblem,
 		webUrl
 	} from '#lib/items.js';
@@ -266,6 +267,12 @@
 		else if (result === 'not_found') void load();
 	}
 
+	async function opened(item: Item) {
+		track('item_open', { item_type: 'saved_url' });
+		const result = await markOpened(fetch, item);
+		if (result && !result.ok) signedOut(result.error);
+	}
+
 	function askDelete(item: Item, opener: HTMLElement) {
 		deleting = item;
 		afterDialog = opener;
@@ -393,6 +400,8 @@
 							rel="noopener noreferrer"
 							class="text-primary flex min-h-11 items-center text-sm font-medium hover:underline"
 							aria-label={m.link_open_of({ title })}
+							onclick={() => opened(item)}
+							onauxclick={(event) => event.button === 1 && opened(item)}
 						>
 							{m.link_open()}
 						</a>

@@ -190,3 +190,13 @@ export function fillPending(items: Item[], fresh: Item[]) {
 		Object.assign(item, { url, title, summary, pending: false });
 	}
 }
+
+/** Opening a link marks it read: a reminder is only for one still unread. */
+export async function markOpened(fetcher: Fetch, item: Item) {
+	if (item.read) return;
+	item.read = true;
+	const result = await setRead(fetcher, item.id, true);
+	// So that opening it again tries again.
+	if (!result.ok) item.read = false;
+	return result;
+}

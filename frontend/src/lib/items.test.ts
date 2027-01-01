@@ -13,7 +13,8 @@ import {
 	unsavePost,
 	webUrl,
 	catchUp,
-	fillPending
+	fillPending,
+	markOpened
 } from './items';
 
 const answer = (status: number, body: unknown) =>
@@ -171,5 +172,28 @@ describe('fillPending', () => {
 			['u2', true],
 			['own', false]
 		]);
+	});
+});
+
+describe('markOpened', () => {
+	it('marks an unread link read on the server, once', async () => {
+		const fetcher = answer(200, {});
+		const item = { id: 7, read: false } as Item;
+
+		await markOpened(fetcher, item);
+		await markOpened(fetcher, item);
+
+		expect(item.read).toBe(true);
+		expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method, init?.body])).toEqual([
+			['/api/items/7', 'PATCH', '{"read":true}']
+		]);
+	});
+
+	it('stays unread if the server did not take it', async () => {
+		const item = { id: 7, read: false } as Item;
+
+		await markOpened(answer(500, {}), item);
+
+		expect(item.read).toBe(false);
 	});
 });
