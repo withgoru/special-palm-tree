@@ -83,7 +83,7 @@ def test_the_description_is_stored_listed_and_sent(world: World) -> None:
     body = save(client).json()
 
     assert (body["title"], body["summary"]) == ("Shared", "One & two")
-    assert get(client)["items"] == [body]
+    assert get(client, filter="links")["items"] == [body]
     (message,) = sent(world)
     assert message["embeds"][0]["description"] == "One & two"
 
@@ -258,9 +258,9 @@ def test_a_copy_stored_under_the_old_key_is_still_found(world: World) -> None:
     )
 
     assert client.post(f"/api/items/{post}/save").json()["saved_id"] == copy
-    assert code_of(save(client, "https://a.com/p")) == (409, "already_saved")
-    assert client.delete(f"/api/items/{post}/save").status_code == 200
-    assert world.sql("SELECT count(*) FROM items WHERE owner_id = 1") == [(0,)]
+    # Added by hand, it becomes a link, which the post cannot remove.
+    assert save(client, "https://a.com/p").json()["id"] == copy
+    assert code_of(client.delete(f"/api/items/{post}/save")) == (409, "saved_directly")
 
 
 def read(client, item_id: int):  # pyright: ignore
@@ -345,3 +345,18 @@ def test_a_head_tag_inside_a_script_does_not_end_it() -> None:
     parts = [b"<head><script>'</head>'</script>", b"<title>t</title>"]
 
     assert head_of(parts)[0] == b"".join(parts)
+
+
+def test_a_short_link_to_a_bookmarked_post_makes_it_a_link(world: World) -> None:
+    web = Web()
+    web.redirects = {SHORT: POST}
+    client = world.client(fetch=web.fetch)
+    post = item(world, feed(world, 1), "Post")
+    world.sql("UPDATE items SET url = ? WHERE id = ?", POST, post)
+    copy = client.post(f"/api/items/{post}/save").json()["saved_id"]
+
+    response = save(client, SHORT)
+
+    assert response.status_code == 201, response.text
+    assert (response.json()["id"], response.json()["link"]) == (copy, True)
+    assert world.sql("SELECT count(*) FROM items WHERE owner_id = 1") == [(1,)]

@@ -28,6 +28,7 @@ from adapters.item_store import (
 )
 from adapters.saved_store import (
     add_url,
+    adopt,
     delete_saved,
     reserve,
     save_post,
@@ -99,6 +100,7 @@ def list_items(
     filter_: Annotated[View, Query(alias="filter")] = "unread",
     feed_id: Annotated[int | None, Query(ge=1, le=_MAX)] = None,
     cursor: Annotated[str | None, Query(max_length=40)] = None,
+    unread: bool = False,  # of "links" only
 ) -> dict[str, Any]:
     after = None if cursor is None else _cursor(cursor)
     # Taken before the reading: "read all" must not cover what was stored after it.
@@ -107,7 +109,7 @@ def list_items(
     if filter_ in ("saved", "links"):
         feed_id = None
     _check_feed(con, user.id, feed_id)
-    items, more = page(con, user.id, filter_, feed_id, after)
+    items, more = page(con, user.id, filter_, feed_id, after, unread_only=unread)
     return {
         "items": [asdict(item) for item in items],
         "next_cursor": None if more is None else f"{more[0]}.{more[1]}",
@@ -116,6 +118,15 @@ def list_items(
         "unread": None if after else unread_count(con, user.id, filter_, feed_id),
         "has_saved": has_saved(con, user.id),
     }
+
+
+def _link(
+    item_id: int, url: str, title: str, summary: str, time: int, read: bool
+) -> dict[str, Any]:
+    """A stored link as the list shows it."""
+    shown = summary[:SUMMARY_CHARS]
+    item = Item(item_id, None, "", url, title, shown, time, read, item_id, True, True)
+    return asdict(item)
 
 
 @router.post("", status_code=201)
@@ -131,6 +142,11 @@ async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
         raise ApiError(429, "save_busy")
     ctx.saving.add(user.id)
     try:
+        # A bookmarked post becomes a link: nothing is fetched or counted.
+        if bookmark := await run_in_threadpool(
+            _with_db, ctx, lambda con: adopt(con, user.id, address)
+        ):
+            return _link(*bookmark)
         await run_in_threadpool(
             _with_db, ctx, lambda con: reserve(con, user.id, address, ctx.now())
         )
@@ -141,6 +157,11 @@ async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
         # A Naver short link is stored as the post that it leads to.
         address, summary = link.address, link.summary
         title = link.title or address[:MAX_TITLE]
+        # A short link may lead to a bookmarked post.
+        if bookmark := await run_in_threadpool(
+            _with_db, ctx, lambda con: adopt(con, user.id, address)
+        ):
+            return _link(*bookmark)
         now = ctx.now()
         item_id = await run_in_threadpool(
             _with_db,
@@ -153,9 +174,7 @@ async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]
         raise _refused(error) from None
     finally:
         ctx.saving.discard(user.id)
-    shown = summary[:SUMMARY_CHARS]
-    item = Item(item_id, None, "", address, title, shown, now, False, item_id, True)
-    return asdict(item)
+    return _link(item_id, address, title, summary, now, False)
 
 
 @router.post("/{item_id}/save")

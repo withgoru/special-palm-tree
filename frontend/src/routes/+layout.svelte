@@ -19,6 +19,7 @@
 
 	const links = [
 		{ route: '/posts', label: m.nav_items },
+		{ route: '/links', label: m.nav_links },
 		{ route: '/feeds', label: m.nav_feeds },
 		{ route: '/reader', label: m.nav_reader },
 		{ route: '/settings', label: m.nav_settings }
@@ -103,7 +104,7 @@
 						<a
 							href={resolve(route)}
 							aria-current={page.url.pathname === resolve(route) ? 'page' : undefined}
-							class="text-muted-foreground aria-[current=page]:text-foreground wide:min-h-11 flex min-h-14 min-w-11 items-center justify-center px-2 text-center aria-[current=page]:font-bold"
+							class="text-muted-foreground aria-[current=page]:text-foreground wide:min-h-11 wide:px-2 flex min-h-14 min-w-11 items-center justify-center px-1 text-center aria-[current=page]:font-bold"
 						>
 							{label()}
 						</a>

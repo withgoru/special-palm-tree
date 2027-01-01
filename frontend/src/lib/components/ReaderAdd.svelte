@@ -9,7 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { track } from '#lib/analytics.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { takeFocus } from '#lib/focus.js';
 	import { alreadySaved, saveProblem, saveUrl, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -170,52 +170,24 @@
 	}
 </script>
 
-<form class="mt-3 flex flex-col gap-1" novalidate onsubmit={save}>
-	<label for="reader-address">{m.url_label()}</label>
-	<div class="flex flex-wrap gap-2">
-		<div class="min-w-[min(100%,14rem)] flex-1">
-			<Input
-				bind:ref={input}
-				bind:value={address}
-				id="reader-address"
-				type="url"
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				enterkeyhint="send"
-				required
-				disabled={offline}
-				readonly={saving}
-				class="disabled:opacity-50"
-				aria-invalid={problem !== undefined}
-				aria-describedby={offline
-					? 'reader-add-offline'
-					: problem === undefined
-						? undefined
-						: 'reader-address-error'}
-				oninput={() => (problem = undefined)}
-			/>
-		</div>
-		<Button
-			type="submit"
-			class="min-h-11 flex-auto px-4 text-base sm:flex-none"
-			disabled={saving || offline}
-		>
-			{problem === '' ? m.retry() : m.url_submit()}
-		</Button>
-	</div>
-	<div aria-live="polite">
-		{#if offline}
-			<p id="reader-add-offline" class="text-muted-foreground text-sm">{m.reader_add_offline()}</p>
-			{#if retryFailed}
-				<p class="text-destructive text-sm">{m.error_failed()}</p>
-			{/if}
-		{:else if saving}
-			<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
-		{:else if problem !== undefined}
-			<p id="reader-address-error" class="text-destructive text-sm">{saveProblem(problem)}</p>
+<UrlForm
+	id="reader-address"
+	label={m.url_label()}
+	submit={m.url_submit()}
+	bind:value={address}
+	bind:input
+	{saving}
+	bind:problem
+	disabled={offline}
+	describedby={offline ? 'reader-add-offline' : undefined}
+	onsubmit={save}
+>
+	{#snippet status()}
+		<p id="reader-add-offline" class="text-muted-foreground text-sm">{m.reader_add_offline()}</p>
+		{#if retryFailed}
+			<p class="text-destructive text-sm">{m.error_failed()}</p>
 		{/if}
-	</div>
+	{/snippet}
 	{#if offline && onretry}
 		<!-- aria-disabled: it keeps the focus while the server is asked. -->
 		<Button
@@ -227,7 +199,7 @@
 			{m.retry()}
 		</Button>
 	{/if}
-</form>
+</UrlForm>
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>
 
 {#if links.length}
@@ -241,7 +213,7 @@
 					{title}
 				</bdi>
 				<div class="flex flex-wrap items-center gap-x-2">
-					<span class="text-muted-foreground text-sm">{m.filter_saved()}</span>
+					<span class="text-muted-foreground text-sm">{m.nav_links()}</span>
 					{#if account}
 						<!-- One button in every state, so that it keeps the focus. -->
 						<Button

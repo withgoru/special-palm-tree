@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
 	import { Tabs } from 'bits-ui';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -8,7 +7,6 @@
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { type Feed, listFeeds, problemText } from '#lib/feeds.js';
 	import {
@@ -20,16 +18,12 @@
 		listItems,
 		markAllRead,
 		savePost,
-		saveProblem,
-		saveUrl,
 		setRead,
 		unsavePost
 	} from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { keep } from '#lib/reader/keep.js';
-	import { keptArticles, soon, watch } from '#lib/reader/store.js';
+	import { Keeper } from '#lib/reader/keeper.svelte.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
-	import Plus from '~icons/iconoir/plus';
 
 	/** How often an empty list is read again while a feed is still being processed. */
 	const POLL_MS = 10_000;
@@ -64,88 +58,34 @@
 	let generation = 0;
 	const changing: number[] = [];
 	let focusNext = false;
-	// undefined: the user has not chosen, so the field is open at the first start.
-	let chosen = $state<boolean>();
-	let address = $state('');
-	let saving = $state(false);
-	let saveError = $state<string>();
-	let addButton = $state<HTMLButtonElement | null>(null);
-	let addInput = $state<HTMLInputElement | null>(null);
 	const bookmarking: number[] = [];
 	let deleting = $state<Item>();
 	let confirmingDelete = $state(false);
 	let afterDialog: HTMLElement | null = null;
 
-	// The Reader of this device: the id of each kept article by its address.
-	const kept = new SvelteMap<string, string>();
-	let keeping = $state<number>();
-	let keepErrors = $state<Record<number, string>>({});
+	const keeper = new Keeper(() => data?.account);
 	let unsaved = $state<Record<number, string>>({});
-	let justKept = $state<number>();
-
-	async function readKept() {
-		const account = data?.account;
-		const found = account ? await soon(() => keptArticles(account), 2000) : undefined;
-		if (account !== data?.account) return;
-		kept.clear();
-		for (const [url, id] of found ?? []) kept.set(url, id);
-	}
-
-	$effect(() => {
-		void readKept();
-	});
-	onMount(() =>
-		watch((change) => {
-			if (change.account !== undefined && change.account !== data?.account) kept.clear();
-			else void readKept();
-		})
-	);
 
 	async function keepPost(item: Item) {
-		const account = data?.account;
-		if (!account) return;
-		const id = kept.get(item.url);
-		if (id !== undefined) {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- built with resolve()
-			void goto(`${resolve('/reader')}?item=${encodeURIComponent(id)}`);
-			return;
-		}
 		delete unsaved[item.id];
-		// The server takes one at a time.
-		if (keeping !== undefined) {
-			keepErrors[item.id] = 'reader_busy';
-			return;
-		}
-		delete keepErrors[item.id];
-		justKept = undefined;
-		keeping = item.id;
-		const source = item.feed_id === null ? '' : item.source;
-		const result = await keep(fetch, account, {
-			id: item.id,
-			url: item.url,
-			title: item.title,
-			source
-		});
-		keeping = undefined;
-		if (!result.ok) {
-			if (signedOut(result.error)) return;
-			// The post is gone from the list.
-			if (result.error === 'not_found') void load(true);
-			else keepErrors[item.id] = result.error;
-			return;
-		}
-		kept.set(item.url, result.id);
-		justKept = item.id;
-		track('reader_save');
+		const result = await keeper.press(item);
+		if (result === 'unauthorized') signedOut(result);
+		// The post is gone from the list.
+		else if (result === 'not_found') void load(true);
+		if (result !== 'kept') return;
 		// Kept posts are also saved on the server, so that other devices can keep them again.
 		// The row of the list may have been replaced meanwhile.
 		const row = list?.items.find(({ id }) => id === item.id) ?? item;
 		if (row.saved_id === null) await bookmark(row, true);
 	}
 
+	function readerOf(item: Item) {
+		const state = keeper.state(item);
+		return state && { ...state, unsaved: unsaved[item.id] };
+	}
+
 	// No feed and nothing saved.
 	const firstStart = $derived(feeds?.length === 0 && list?.has_saved === false);
-	const open = $derived(chosen ?? firstStart);
 	const selected = $derived(feeds?.find((feed) => feed.id === feedId));
 	const groups = $derived(list ? byDay(list.items, now) : []);
 	const waiting = $derived(
@@ -318,55 +258,6 @@
 		void run();
 	}
 
-	async function toggleField() {
-		// Closing would hide how a pending save ends.
-		if (saving && open) return;
-		chosen = !open;
-		saveError = undefined;
-		await tick();
-		if (chosen) addInput?.focus();
-		else addButton?.focus();
-	}
-
-	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && !event.isComposing) void toggleField();
-	}
-
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
-		if (saving) return;
-		notice = '';
-		const url = address.trim();
-		if (!url) {
-			saveError = 'blocked_url';
-			addInput?.focus();
-			return;
-		}
-		saving = true;
-		chosen = true;
-		saveError = undefined;
-		const result = await saveUrl(fetch, url);
-		saving = false;
-		if (!result.ok) {
-			if (signedOut(result.error)) return;
-			saveError = result.error;
-			// The answer of an earlier try may have been lost.
-			if (result.error === 'already_saved') void load(true);
-			await tick();
-			addInput?.focus();
-			return;
-		}
-		track('url_save');
-		address = '';
-		chosen = false;
-		notice = m.url_saved();
-		// A saved URL belongs to no feed, so it shows under all of them.
-		feedId = undefined;
-		await load(true);
-		await tick();
-		addButton?.focus();
-	}
-
 	/** A saved item is gone: take its row away and unmark the posts of its address. */
 	async function forget(savedId: number) {
 		if (!list) return;
@@ -380,6 +271,7 @@
 			if (item.saved_id !== savedId) continue;
 			item.saved_id = null;
 			item.direct = false;
+			item.link = false;
 		}
 		// What is left to show, or whether this is a first start, is the server's to say.
 		if (!list.items.length || !feeds?.length) await load(true);
@@ -405,7 +297,9 @@
 				track('item_save');
 				item.saved_id = result.data.saved_id;
 				item.direct = result.data.direct;
-				if (list) list.has_saved = true;
+				// A link of this address stays a link: its deletion is asked as one.
+				if (item.direct) void load(true);
+				else if (list) list.has_saved = true;
 				delete unsaved[item.id];
 			} else if (keptNow && !signedOut(result.error)) unsaved[item.id] = result.error;
 			else failure(item, result.error);
@@ -484,77 +378,22 @@
 
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
-	{#if list}
+	{#if list && !firstStart && (list.unread ?? 0) > 0}
 		<div class="-mr-3 ml-auto flex">
 			<Button
-				bind:ref={addButton}
+				bind:ref={markButton}
 				variant="ghost"
 				size="icon-lg"
 				class="min-h-11 min-w-11"
-				aria-label={m.url_save()}
-				title={m.url_save()}
-				aria-expanded={open}
-				aria-controls={open ? 'save-url' : undefined}
-				onclick={toggleField}
+				aria-label={m.mark_all_read()}
+				title={m.mark_all_read()}
+				onclick={() => (confirming = true)}
 			>
-				<Plus class="size-5" aria-hidden="true" />
+				<DoubleCheck class="size-5" aria-hidden="true" />
 			</Button>
-			{#if !firstStart && (list.unread ?? 0) > 0}
-				<Button
-					bind:ref={markButton}
-					variant="ghost"
-					size="icon-lg"
-					class="min-h-11 min-w-11"
-					aria-label={m.mark_all_read()}
-					title={m.mark_all_read()}
-					onclick={() => (confirming = true)}
-				>
-					<DoubleCheck class="size-5" aria-hidden="true" />
-				</Button>
-			{/if}
 		</div>
 	{/if}
 </div>
-
-{#if list && open}
-	<form id="save-url" class="mt-3 flex flex-col gap-1" novalidate onsubmit={save}>
-		<label for="save-address">{m.url_label()}</label>
-		<div class="flex flex-wrap gap-2">
-			<div class="min-w-[min(100%,14rem)] flex-1">
-				<Input
-					bind:ref={addInput}
-					bind:value={address}
-					id="save-address"
-					type="url"
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					enterkeyhint="send"
-					required
-					readonly={saving}
-					aria-invalid={saveError !== undefined}
-					aria-describedby={saveError === undefined ? undefined : 'save-address-error'}
-					oninput={() => (saveError = undefined)}
-					{onkeydown}
-				/>
-			</div>
-			<Button
-				type="submit"
-				class="min-h-11 flex-auto px-4 text-base sm:flex-none"
-				disabled={saving}
-			>
-				{saveError === '' ? m.retry() : m.url_submit()}
-			</Button>
-		</div>
-		<div aria-live="polite">
-			{#if saving}
-				<p class="text-muted-foreground text-sm">{m.url_saving()}</p>
-			{:else if saveError !== undefined}
-				<p id="save-address-error" class="text-destructive text-sm">{saveProblem(saveError)}</p>
-			{/if}
-		</div>
-	</form>
-{/if}
 
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>
 
@@ -607,15 +446,7 @@
 						ontoggle={() => change(item, !item.read)}
 						onsave={() => bookmark(item)}
 						ondelete={(opener) => askDelete(item, opener)}
-						reader={data?.account
-							? {
-									kept: kept.has(item.url),
-									keeping: keeping === item.id,
-									error: keepErrors[item.id],
-									unsaved: unsaved[item.id],
-									done: justKept === item.id
-								}
-							: undefined}
+						reader={readerOf(item)}
 						onkeep={() => keepPost(item)}
 					/>
 				{/each}
@@ -719,8 +550,8 @@
 
 <ConfirmDialog
 	open={confirmingDelete}
-	title={m.item_delete_title()}
-	description={m.item_delete_body()}
+	title={deleting?.link ? m.link_delete_title() : m.item_delete_title()}
+	description={deleting?.link ? m.link_delete_body_of_post() : m.item_delete_body()}
 	action={m.item_delete_action()}
 	onconfirm={() => deleting && void remove(deleting)}
 	oncancel={() => (confirmingDelete = false)}

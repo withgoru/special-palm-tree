@@ -1,9 +1,12 @@
-<!-- One post of the list (design-system.md section 5). Its texts come from feeds: never HTML. -->
+<!--
+	One post or link of a list (design-system.md section 5). Its texts come from feeds and pages:
+	never HTML.
+-->
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { problemText, timeText } from '#lib/feeds.js';
 	import { keepProblem } from '#lib/reader/keep.js';
-	import { type Item, saveProblem, webUrl } from '#lib/items.js';
+	import { domainOf, isNaver, type Item, saveProblem, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import CheckCircle from '~icons/iconoir/check-circle';
@@ -54,11 +57,45 @@
 	const title = $derived(item.title || url || m.item_untitled());
 	// Saved by its address alone: it is deleted, not unsaved.
 	const removable = $derived(item.feed_id === null && item.direct);
-	const source = $derived(item.feed_id === null ? m.filter_saved() : item.source);
+	// A row of the link list. It shows its domain and its description, which is never folded.
+	const isLink = $derived(item.feed_id === null && item.link);
+	const source = $derived(
+		isLink ? domainOf(item.url) : item.feed_id === null ? m.filter_saved() : item.source
+	);
+	// A Naver link is not fetched, so it cannot be kept: its source is offered instead.
+	const external = $derived(isLink && isNaver(item.url));
 	const toggleName = $derived(
 		item.read ? m.item_mark_unread({ title }) : m.item_mark_read({ title })
 	);
 </script>
+
+{#snippet keepButton(state: NonNullable<typeof reader>)}
+	<!-- One button in every state, so that it keeps the focus. -->
+	<Button
+		variant="ghost"
+		class={[
+			'text-primary relative z-10 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline dark:hover:bg-transparent',
+			!isLink && '-my-2.5'
+		]}
+		aria-label={state.keeping
+			? m.reader_keeping_of({ title })
+			: !state.kept
+				? m.reader_keep_of({ title })
+				: isLink
+					? m.reader_read_of({ title })
+					: m.reader_kept_of({ title })}
+		aria-disabled={state.keeping}
+		onclick={() => !state.keeping && onkeep?.()}
+	>
+		{state.keeping
+			? m.reader_keeping()
+			: !state.kept
+				? m.reader_keep()
+				: isLink
+					? m.reader_read()
+					: m.reader_kept()}
+	</Button>
+{/snippet}
 
 {#snippet titleText()}
 	<!-- Not cut when the text is so large that few characters fit on a line. -->
@@ -101,7 +138,7 @@
 			</p>
 			<!-- Together, so that they do not wrap one below the other: their targets would overlap. -->
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-5">
-				{#if item.summary}
+				{#if item.summary && !isLink}
 					<!-- Above the link's area. The negative margin keeps the line low and the target large. -->
 					<Button
 						variant="ghost"
@@ -119,21 +156,8 @@
 						{/if}
 					</Button>
 				{/if}
-				{#if url && reader}
-					<!-- One button in every state, so that it keeps the focus. -->
-					<Button
-						variant="ghost"
-						class="text-primary relative z-10 -my-2.5 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline dark:hover:bg-transparent"
-						aria-label={reader.keeping
-							? m.reader_keeping_of({ title })
-							: reader.kept
-								? m.reader_kept_of({ title })
-								: m.reader_keep_of({ title })}
-						aria-disabled={reader.keeping}
-						onclick={() => !reader.keeping && onkeep?.()}
-					>
-						{reader.keeping ? m.reader_keeping() : reader.kept ? m.reader_kept() : m.reader_keep()}
-					</Button>
+				{#if url && reader && !isLink}
+					{@render keepButton(reader)}
 				{/if}
 			</div>
 		</div>
@@ -141,12 +165,31 @@
 			<p
 				id="summary-{item.id}"
 				class={[
-					'text-muted-foreground line-clamp-3 text-sm [overflow-wrap:anywhere]',
-					!expanded && 'max-wide:hidden'
+					'text-muted-foreground text-sm [overflow-wrap:anywhere]',
+					isLink ? 'line-clamp-2' : 'line-clamp-3',
+					!isLink && !expanded && 'max-wide:hidden'
 				]}
 			>
 				<bdi>{item.summary}</bdi>
 			</p>
+		{/if}
+		{#if isLink && url && external}
+			<!-- The page's own address, not a route of this app. -->
+			<!-- eslint-disable svelte/no-navigation-without-resolve -->
+			<a
+				href={url}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="text-primary relative z-10 flex min-h-11 w-fit items-center px-1 text-sm font-medium hover:underline"
+				aria-label={m.link_open_of({ title })}
+				onclick={onopen}
+				onauxclick={(event) => event.button === 1 && onopen()}
+			>
+				{m.link_open()}
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		{:else if isLink && url && reader}
+			<div class="flex">{@render keepButton(reader)}</div>
 		{/if}
 		<div aria-live="polite">
 			{#if error !== undefined}

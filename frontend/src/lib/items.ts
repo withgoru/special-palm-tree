@@ -5,7 +5,7 @@ import { m } from '#lib/paraglide/messages.js';
 
 type Fetch = typeof fetch;
 
-export type Filter = 'unread' | 'all' | 'saved';
+export type Filter = 'unread' | 'all' | 'saved' | 'links';
 export type Day = 'today' | 'yesterday' | 'earlier';
 
 export interface Item {
@@ -22,6 +22,8 @@ export interface Item {
 	saved_id: number | null;
 	/** That item is not a copy of a post: removing it needs a confirmation. */
 	direct: boolean;
+	/** That item is a link: an address added by hand. Links are listed apart. */
+	link: boolean;
 }
 
 export interface ItemPage {
@@ -42,8 +44,16 @@ const json = (method: string, body: object) => ({
 	body: JSON.stringify(body)
 });
 
-export function listItems(fetcher: Fetch, filter: Filter, feedId?: number, cursor?: string) {
+/** unread: of "links" only; the other filters say it by their name. */
+export function listItems(
+	fetcher: Fetch,
+	filter: Filter,
+	feedId?: number,
+	cursor?: string,
+	unread = false
+) {
 	const query = new URLSearchParams({ filter });
+	if (unread) query.set('unread', 'true');
 	if (feedId !== undefined) query.set('feed_id', String(feedId));
 	if (cursor !== undefined) query.set('cursor', cursor);
 	return call<ItemPage>(fetcher, `/api/items?${query}`, isPage);
@@ -109,6 +119,18 @@ export function saveProblem(code: string) {
 /** The address if it may be a link: feed data is not trusted. */
 export function webUrl(url: string) {
 	return /^https?:\/\//i.test(url) && URL.canParse(url) ? url : undefined;
+}
+
+/** The domain of an address as a link row shows it; the address itself if it has none. */
+export function domainOf(url: string) {
+	return webUrl(url) ? new URL(url).hostname.replace(/^www\./, '') : url;
+}
+
+/** Naver refuses to be fetched, so a link there is opened at its source only. */
+export function isNaver(url: string) {
+	if (!webUrl(url)) return false;
+	const host = new URL(url).hostname.replace(/\.$/, '');
+	return host === 'naver.com' || host.endsWith('.naver.com');
 }
 
 /** The group of a time, by the days of this device. */

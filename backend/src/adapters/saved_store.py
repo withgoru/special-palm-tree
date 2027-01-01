@@ -23,6 +23,7 @@ RATE_KIND = "url_save"
 class Saved:
     id: int
     direct: bool  # not a copy of a post: removing it needs a confirmation
+    link: bool = False  # an address added by hand
 
 
 def key_of(url: str, item_id: int) -> str:
@@ -43,14 +44,15 @@ def saved_by_key(
     # of another form of its address. A user has at most MAX_SAVED rows.
     rows = con.execute(
         "SELECT dedupe_key, id, source_item_id IS NULL, CASE "
-        "WHEN url LIKE '%?%' OR url LIKE '%naver.com%' THEN url ELSE '' END "
+        "WHEN url LIKE '%?%' OR url LIKE '%naver.com%' THEN url ELSE '' END, is_link "
         "FROM items WHERE owner_id = ? AND feed_id IS NULL",
         (user_id,),
     ).fetchall()
-    found = {row[0]: Saved(row[1], bool(row[2])) for row in rows}
-    for _, item_id, direct, url in rows:
+    found = {row[0]: Saved(row[1], bool(row[2]), bool(row[4])) for row in rows}
+    for _, item_id, direct, url, link in rows:
         if url:
-            found.setdefault(key_of(url, item_id), Saved(item_id, bool(direct)))
+            saved = Saved(item_id, bool(direct), bool(link))
+            found.setdefault(key_of(url, item_id), saved)
     return {key: found[key] for key in keys if key in found}
 
 
@@ -70,6 +72,33 @@ def _check_new(con: sqlite3.Connection, user_id: int, key: str) -> None:
         ).fetchone()
         raise Refused("already_saved", {"id": found.id, "url": url})
     _check_limit(con, user_id)
+
+
+def adopt(
+    con: sqlite3.Connection, user_id: int, address: str
+) -> tuple[int, str, str, str, int, bool] | None:
+    """Turn the post bookmark of an address into a link. Nothing is sent.
+
+    It no longer follows its post. Returns its id, url, title, summary, time and
+    whether it is read, or None if the address has no bookmark.
+    """
+    key = saved_key(address)
+    with write(con):
+        found = saved_by_key(con, user_id, [key]).get(key)
+        if found is None or found.link:
+            return None
+        con.execute(
+            "UPDATE items SET is_link = 1, source_item_id = NULL WHERE id = ?",
+            (found.id,),
+        )
+        row = con.execute(
+            "SELECT id, url, title, summary, coalesce(published_at, created_at), "
+            "EXISTS (SELECT 1 FROM item_states WHERE user_id = ? "
+            "AND item_id = items.id AND read_at IS NOT NULL) "
+            "FROM items WHERE id = ?",
+            (user_id, found.id),
+        ).fetchone()
+    return (*row[:5], bool(row[5]))
 
 
 def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> None:

@@ -91,6 +91,7 @@ def test_lists_newest_first_without_empty_rows(world: World) -> None:
         "read": False,
         "saved_id": None,
         "direct": False,
+        "link": False,
     }
     assert body["items"][0]["source"] == "Named"
     assert (body["next_cursor"], body["time"], body["unread"]) == (None, world.time, 3)
@@ -281,12 +282,18 @@ def test_the_link_list_holds_own_links_only(world: World) -> None:
 
     assert ids(body) == [link]
     assert body["unread"] == 1
-    # Until the screens are apart, a link still shows where it did.
-    assert set(ids(get(client))) == {post, link, bookmark}
+    # No other view holds a link, nor counts it.
+    for view in ("unread", "all"):
+        assert set(ids(get(client, filter=view))) == {post, bookmark}
+        assert get(client, filter=view)["unread"] == 2
+    assert ids(get(client, filter="saved")) == [bookmark]
+    assert get(client, filter="saved")["unread"] == 1
 
     assert read_all(client, 100, filter="links").status_code == 200
 
     assert get(client, filter="links")["unread"] == 0
+    assert ids(get(client, filter="links", unread="true")) == []
+    assert ids(get(client, filter="links")) == [link]
     assert set(ids(get(client, filter="unread"))) == {post, bookmark}
 
 
@@ -307,3 +314,37 @@ def test_the_link_list_ignores_a_feed(world: World) -> None:
 
     assert get(client, filter="links", feed_id=999)["items"] == []
     assert read_all(client, 100, filter="links", feed_id=999).status_code == 200
+
+
+def test_links_are_apart_from_read_all_and_has_saved(world: World) -> None:
+    client = world.client()
+    post = item(world, feed(world, 1), "post")
+
+    assert client.post("/api/items", json={"url": "https://e.example/a"}).is_success
+    assert get(client)["has_saved"] is False
+    for view in ("unread", "saved"):
+        assert read_all(client, world.time, filter=view).status_code == 200
+
+    assert get(client, filter="links")["unread"] == 1
+    assert get(client, filter="all")["items"][0]["id"] == post
+
+
+def test_pages_through_unread_links(world: World) -> None:
+    client = world.client()
+    for n in range(PAGE_SIZE * 2 + 1):
+        world.sql(
+            "INSERT INTO items (owner_id, dedupe_key, title, created_at, is_link) "
+            "VALUES (1, ?, 't', ?, 1)",
+            str(n),
+            n,
+        )
+    read(client, ids(get(client, filter="links"))[0])
+
+    body = get(client, filter="links", unread="true")
+    seen = ids(body)
+    while body["next_cursor"]:
+        cursor = body["next_cursor"]
+        body = get(client, filter="links", unread="true", cursor=cursor)
+        seen += ids(body)
+
+    assert len(seen) == len(set(seen)) == PAGE_SIZE * 2

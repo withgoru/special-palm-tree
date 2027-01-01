@@ -1,0 +1,427 @@
+<!-- The addresses the user added by hand, apart from the posts of their feeds. -->
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { Tabs } from 'bits-ui';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { track } from '#lib/analytics.svelte.js';
+	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import ItemRow from '#lib/components/ItemRow.svelte';
+	import UrlForm from '#lib/components/UrlForm.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { problemText } from '#lib/feeds.js';
+	import { takeFocus } from '#lib/focus.js';
+	import {
+		deleteSaved,
+		type Item,
+		type ItemPage,
+		listItems,
+		markAllRead,
+		saveUrl,
+		setRead
+	} from '#lib/items.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { Keeper } from '#lib/reader/keeper.svelte.js';
+	import DoubleCheck from '~icons/iconoir/double-check';
+
+	const tabs = [
+		{ value: 'unread', label: m.filter_unread },
+		{ value: 'all', label: m.filter_all }
+	] as const;
+
+	// From the layout: the account the server named.
+	let { data }: { data?: { account?: string } } = $props();
+
+	let tab = $state<'unread' | 'all'>('unread');
+	let list = $state<ItemPage>();
+	let failed = $state(false);
+	let now = $state(Date.now());
+	let notice = $state('');
+	let rowErrors = $state<Record<number, string>>({});
+	let loadingMore = $state(false);
+	let moreFailed = $state(false);
+	let confirming = $state(false);
+	let markingAll = $state(false);
+	let markFailed = $state<string>();
+	let heading = $state<HTMLHeadingElement>();
+	let markButton = $state<HTMLButtonElement | null>(null);
+	let moreButton = $state<HTMLButtonElement | null>(null);
+	// Changes with every new list, so that a late answer for an older one is dropped.
+	let generation = 0;
+	const changing: number[] = [];
+	let focusNext = false;
+	let address = $state('');
+	let saving = $state(false);
+	let saveError = $state<string>();
+	let input = $state<HTMLInputElement | null>(null);
+	let deleting = $state<Item>();
+	let confirmingDelete = $state(false);
+	let afterDialog: HTMLElement | null = null;
+	const removing: number[] = [];
+
+	const keeper = new Keeper(() => data?.account);
+
+	const title = $derived(list ? m.links_unread_title({ count: list.unread ?? 0 }) : m.nav_links());
+
+	/** An expired session goes to the login screen, as on any change of page. */
+	function signedOut(error: string) {
+		if (error !== 'unauthorized') return false;
+		void goto(resolve('/login'));
+		return true;
+	}
+
+	const read = (cursor?: string) => listItems(fetch, 'links', undefined, cursor, tab === 'unread');
+
+	/** Reads the first page. quiet: the list stays on screen meanwhile. */
+	async function load(quiet = false) {
+		const seen = ++generation;
+		if (!quiet) {
+			list = undefined;
+			failed = false;
+			rowErrors = {};
+			markFailed = undefined;
+		}
+		loadingMore = false;
+		moreFailed = false;
+		const result = await read();
+		if (seen !== generation) return;
+		now = Date.now();
+		if (result.ok) {
+			list = result.data;
+			failed = false;
+		} else if (!signedOut(result.error) && !list) failed = true;
+	}
+
+	onMount(() => {
+		void load();
+		const clock = setInterval(() => (now = Date.now()), 60_000);
+		return () => clearInterval(clock);
+	});
+
+	// Scrolling to the end reads the next page. After a failure only the button does.
+	$effect(() => {
+		if (!moreButton || !list?.next_cursor || moreFailed) return;
+		const observer = new IntersectionObserver((entries) => {
+			if (entries.some((entry) => entry.isIntersecting)) void more();
+		});
+		observer.observe(moreButton);
+		return () => observer.disconnect();
+	});
+
+	async function more(pressed = false) {
+		// A press moves the focus to what arrives, also if scrolling already asked for it.
+		if (pressed) focusNext = true;
+		const cursor = list?.next_cursor;
+		if (!cursor || loadingMore) return;
+		const seen = generation;
+		loadingMore = true;
+		moreFailed = false;
+		const result = await read(cursor);
+		if (seen !== generation || !list) return;
+		loadingMore = false;
+		if (!result.ok) {
+			focusNext = false;
+			if (!signedOut(result.error)) moreFailed = true;
+			return;
+		}
+		const shown = new Set(list.items.map((item) => item.id));
+		const added = result.data.items.filter((item) => !shown.has(item.id));
+		const onButton = document.activeElement === moreButton;
+		list.items.push(...added);
+		list.next_cursor = result.data.next_cursor;
+		now = Date.now();
+		const move = focusNext || (onButton && !list.next_cursor);
+		focusNext = false;
+		if (move && added.length) {
+			await tick();
+			document.getElementById(`item-${added[0].id}`)?.focus();
+		}
+	}
+
+	async function change(item: Item, value: boolean) {
+		if (!list || item.read === value || changing.includes(item.id)) return;
+		const seen = generation;
+		const count = (by: number) => {
+			if (seen === generation && list?.unread != null) list.unread = Math.max(0, list.unread + by);
+		};
+		changing.push(item.id);
+		delete rowErrors[item.id];
+		notice = '';
+		item.read = value;
+		count(value ? -1 : 1);
+		const result = await setRead(fetch, item.id, value);
+		changing.splice(changing.indexOf(item.id), 1);
+		if (result.ok || signedOut(result.error)) return;
+		// not_found: it was deleted elsewhere.
+		if (result.error === 'not_found') {
+			void load();
+			return;
+		}
+		item.read = !value;
+		count(value ? 1 : -1);
+		rowErrors[item.id] = result.error;
+	}
+
+	function opened(item: Item) {
+		track('item_open', { item_type: 'saved_url' });
+		void change(item, true);
+	}
+
+	async function keepLink(item: Item) {
+		const result = await keeper.press(item);
+		if (result === 'unauthorized') signedOut(result);
+		// The link is gone from the list.
+		else if (result === 'not_found') void load(true);
+	}
+
+	function choose(value: string) {
+		if (value === tab) return;
+		tab = value as typeof tab;
+		notice = '';
+		void load();
+	}
+
+	/** For a button that is gone once pressed: the focus goes to the heading. */
+	function fromGone(run: () => unknown) {
+		heading?.focus();
+		void run();
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (saving) return;
+		notice = '';
+		const url = address.trim();
+		if (!url) {
+			saveError = 'blocked_url';
+			input?.focus();
+			return;
+		}
+		const form = event.currentTarget as HTMLFormElement;
+		saving = true;
+		saveError = undefined;
+		const result = await saveUrl(fetch, url);
+		saving = false;
+		if (!result.ok) {
+			if (signedOut(result.error)) return;
+			saveError = result.error;
+			// The answer of an earlier try may have been lost.
+			if (result.error === 'already_saved') void load(true);
+			await tick();
+			input?.focus();
+			return;
+		}
+		track('url_save');
+		address = '';
+		notice = m.link_added();
+		// A bookmarked post that was read stays read: only "all" shows it.
+		if (result.data.read) tab = 'all';
+		await load(true);
+		await tick();
+		takeFocus(input, form);
+	}
+
+	function askDelete(item: Item, opener: HTMLElement) {
+		deleting = item;
+		afterDialog = opener;
+		confirmingDelete = true;
+	}
+
+	async function remove(item: Item) {
+		confirmingDelete = false;
+		if (removing.includes(item.id)) return;
+		removing.push(item.id);
+		delete rowErrors[item.id];
+		notice = '';
+		const result = await deleteSaved(fetch, item.id);
+		removing.splice(removing.indexOf(item.id), 1);
+		// not_found: it is already gone.
+		if (!result.ok && result.error !== 'not_found') {
+			if (!signedOut(result.error)) rowErrors[item.id] = result.error;
+			return;
+		}
+		if (result.ok) track('item_unsave');
+		notice = m.item_deleted();
+		await forget(item.id);
+	}
+
+	/** Takes the row of a deleted link away. */
+	async function forget(id: number) {
+		if (!list) return;
+		const index = list.items.findIndex((item) => item.id === id);
+		if (index < 0) return;
+		const [gone] = list.items.splice(index, 1);
+		if (!gone.read && list.unread != null) list.unread = Math.max(0, list.unread - 1);
+		// More may be left than was read.
+		if (!list.items.length) await load(true);
+		await tick();
+		const active = document.activeElement;
+		if (active && active !== document.body) return;
+		const next = list?.items[Math.min(index, list.items.length - 1)];
+		(next ? document.getElementById(`item-${next.id}`) : heading)?.focus();
+	}
+
+	async function readAll() {
+		confirming = false;
+		if (!list || markingAll) return;
+		markingAll = true;
+		markFailed = undefined;
+		notice = '';
+		const seen = generation;
+		const result = await markAllRead(fetch, 'links', undefined, list.time);
+		markingAll = false;
+		if (!result.ok) {
+			if (!signedOut(result.error) && seen === generation) markFailed = result.error;
+			return;
+		}
+		notice = m.marked_all();
+		await load();
+		// The button that had the focus is gone once nothing is unread.
+		await tick();
+		takeFocus(heading);
+	}
+</script>
+
+<svelte:head>
+	<title>{m.nav_links()} · special-palm-tree</title>
+</svelte:head>
+
+<div class="flex flex-wrap items-center justify-between gap-2">
+	<h1 bind:this={heading} tabindex="-1">{title}</h1>
+	{#if (list?.unread ?? 0) > 0}
+		<div class="-mr-3 ml-auto flex">
+			<Button
+				bind:ref={markButton}
+				variant="ghost"
+				size="icon-lg"
+				class="min-h-11 min-w-11"
+				aria-label={m.mark_all_read()}
+				title={m.mark_all_read()}
+				onclick={() => (confirming = true)}
+			>
+				<DoubleCheck class="size-5" aria-hidden="true" />
+			</Button>
+		</div>
+	{/if}
+</div>
+
+<UrlForm
+	id="link-address"
+	label={m.link_url_label()}
+	submit={m.link_submit()}
+	placeholder="https://"
+	bind:value={address}
+	bind:input
+	bind:problem={saveError}
+	{saving}
+	onsubmit={save}
+/>
+
+<p class="text-muted-foreground text-sm" role="status">{notice}</p>
+
+{#snippet content()}
+	{#if failed}
+		<p class="mt-4" role="alert">{m.error_failed()}</p>
+		<Button class="mt-4 min-h-11" onclick={() => fromGone(load)}>{m.retry()}</Button>
+	{:else if !list}
+		<div class="mt-4 flex flex-col gap-4" aria-busy="true">
+			<span class="sr-only">{m.loading()}</span>
+			{#each [1, 2, 3, 4] as row (row)}
+				<div class="flex flex-col gap-2">
+					<Skeleton class="h-4 w-4/5" />
+					<Skeleton class="h-3 w-2/5" />
+				</div>
+			{/each}
+		</div>
+	{:else if list.items.length === 0 && !list.next_cursor}
+		{#if tab === 'unread'}
+			<p class="mt-4">{m.links_all_read()}</p>
+			<Button variant="outline" class="mt-3 min-h-11" onclick={() => fromGone(() => choose('all'))}>
+				{m.links_show_all()}
+			</Button>
+		{:else}
+			<p class="mt-4">{m.links_none()}</p>
+		{/if}
+	{:else}
+		<ul class="mt-2 flex flex-col gap-4">
+			{#each list.items as item (item.id)}
+				<ItemRow
+					{item}
+					{now}
+					error={rowErrors[item.id]}
+					onopen={() => opened(item)}
+					ontoggle={() => change(item, !item.read)}
+					onsave={() => {}}
+					ondelete={(opener) => askDelete(item, opener)}
+					reader={keeper.state(item)}
+					onkeep={() => keepLink(item)}
+				/>
+			{/each}
+		</ul>
+		<div aria-live="polite">
+			{#if loadingMore}
+				<p class="text-muted-foreground mt-3 text-sm">{m.loading()}</p>
+			{:else if moreFailed}
+				<p class="text-destructive mt-3 text-sm">{m.error_failed()}</p>
+			{/if}
+		</div>
+		{#if list.next_cursor}
+			<Button
+				bind:ref={moreButton}
+				variant="outline"
+				class="mt-3 min-h-11 w-full"
+				onclick={() => more(true)}
+			>
+				{moreFailed ? m.retry() : m.load_more()}
+			</Button>
+		{/if}
+	{/if}
+{/snippet}
+
+<Tabs.Root value={tab} onValueChange={choose}>
+	<Tabs.List aria-label={m.filter_label()} class="-ml-2 flex flex-wrap">
+		{#each tabs as { value, label } (value)}
+			<Tabs.Trigger
+				{value}
+				class="text-muted-foreground data-[state=active]:text-foreground min-h-11 min-w-11 px-2 data-[state=active]:font-bold"
+			>
+				{label()}
+			</Tabs.Trigger>
+		{/each}
+	</Tabs.List>
+
+	{#if markFailed !== undefined}
+		<p class="text-destructive text-sm" role="alert">{problemText(markFailed)}</p>
+		<Button variant="outline" class="mt-1 min-h-11" onclick={() => fromGone(readAll)}>
+			{m.retry()}
+		</Button>
+	{/if}
+
+	{#each tabs as { value } (value)}
+		<Tabs.Content {value}>
+			{#if tab === value}{@render content()}{/if}
+		</Tabs.Content>
+	{/each}
+</Tabs.Root>
+
+<ConfirmDialog
+	open={confirming}
+	title={m.mark_all_title()}
+	description={m.mark_all_links_body()}
+	action={m.mark_all_read()}
+	variant="default"
+	onconfirm={readAll}
+	oncancel={() => (confirming = false)}
+	onclosed={() => (markButton?.isConnected ? markButton : heading)?.focus()}
+/>
+
+<ConfirmDialog
+	open={confirmingDelete}
+	title={m.link_delete_title()}
+	description={m.link_delete_body()}
+	action={m.item_delete_action()}
+	onconfirm={() => deleting && void remove(deleting)}
+	oncancel={() => (confirmingDelete = false)}
+	onclosed={() => (afterDialog?.isConnected ? afterDialog : heading)?.focus()}
+/>
