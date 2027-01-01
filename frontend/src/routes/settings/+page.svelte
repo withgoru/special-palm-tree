@@ -8,6 +8,7 @@
 	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import { takeFocus } from '#lib/focus.js';
+	import SaveKeySetting from '#lib/components/SaveKeySetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ReminderSetting from '#lib/components/ReminderSetting.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -326,6 +327,8 @@
 </section>
 
 <ReminderSetting {signedOut} />
+
+<SaveKeySetting />
 
 <section aria-labelledby="language-heading" class="mt-8">
 	<h2 id="language-heading" class="font-heading font-bold">{m.language_label()}</h2>

@@ -3,16 +3,18 @@
 import logging
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import asdict
 from sqlite3 import Connection
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from adapters.auth_store import delete_account, delete_user_sessions
-from adapters.db import connect
+from adapters.db import connect, write
 from adapters.reminder_store import preferences, set_preferences
+from adapters.save_key_store import delete_key, key_info, put_key
 from adapters.services import ServiceError, send_webhook_check
 from adapters.webhook_crypto import decrypt, encrypt
 from adapters.webhook_store import (
@@ -23,7 +25,13 @@ from adapters.webhook_store import (
     stored_webhook,
 )
 from api.deps import SESSION_COOKIE, ApiError, Context, Ctx, CurrentUser, Db
-from core.auth import is_delete_phrase, normalize_locale, reader_account
+from core.auth import (
+    is_delete_phrase,
+    new_token,
+    normalize_locale,
+    reader_account,
+    token_hash,
+)
 from core.reminder import is_time_zone, parse_time, time_text
 from core.webhook import MAX_INPUT, is_webhook_url, last4
 
@@ -139,9 +147,38 @@ def delete_webhook(user: CurrentUser, con: Db) -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/save-key")
+def get_save_key(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, Any]:
+    info = key_info(con, user.id)
+    return {
+        "key": None if info is None else asdict(info),
+        # The Owner's ready-made Shortcut, if one is set.
+        "shortcut_url": ctx.settings.shortcut_url or None,
+    }
+
+
+@router.post("/save-key", status_code=201)
+def new_save_key(user: CurrentUser, ctx: Ctx, con: Db) -> dict[str, str | int]:
+    """The only time the key is shown. A previous one stops working."""
+    key = new_token()
+    now = ctx.now()
+    put_key(con, user.id, token_hash(key), now)
+    return {"secret": key, "created_at": now}
+
+
+@router.delete("/save-key")
+def delete_save_key(user: CurrentUser, con: Db) -> dict[str, str]:
+    delete_key(con, user.id)
+    return {"status": "ok"}
+
+
 @router.post("/logout-all")
 def logout_all(response: Response, user: CurrentUser, con: Db) -> dict[str, str]:
-    delete_user_sessions(con, user.id)
+    # A stolen session could have made a save key: it goes too. A plain log out
+    # keeps it, so that the Shortcut goes on working.
+    with write(con):
+        delete_user_sessions(con, user.id)
+        delete_key(con, user.id)
     _end_session(response)
     return {"status": "ok"}
 

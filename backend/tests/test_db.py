@@ -46,6 +46,7 @@ def test_real_migrations_apply_once(tmp_path: Path) -> None:
             "0004_saved_list.sql",
             "0005_links.sql",
             "0006_pending_links.sql",
+            "0007_save_keys.sql",
             "0008_link_reminders.sql",
         ]
     with closing(connect(path)) as con:

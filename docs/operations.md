@@ -176,6 +176,27 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 끄려면 `GTM_ID=`로 비우고 다시 시작한다(이미 열려 있는 화면은 새로 열 때까지 유지된다).
 
+## 아이폰 단축어 공유 링크 (Owner, 선택)
+
+설정 화면에 "단축어 추가" 링크를 보이려면 Owner가 아이폰에서 단축어를 한 번 만들어 공유하고, 그 링크를 VM에 넣는다. 없으면 화면은 직접 만드는 안내만 보인다. 링크와 도메인은 repo·issue에 적지 않는다. 아래 아이폰 화면의 이름과 순서, 가져오기 질문의 동작은 **확인 안 됨**이다(iOS 버전마다 다를 수 있다).
+
+1. 설정 화면의 "단축어 설치 안내"대로 새 단축어를 만든다. 다른 점은 열쇠 부분뿐이다.
+   - 맨 앞에 "텍스트" 동작을 넣고 **비워 둔다**.
+   - "URL 콘텐츠 가져오기"의 `Authorization` 헤더 값에는 `Bearer`와 빈칸 하나를 직접 쓰고, 이어서 "텍스트" 동작의 결과(변수)를 고른다. 열쇠 글자를 헤더에 직접 붙여 넣지 않는다.
+2. 단축어의 세부사항 → "설정"(가져오기 질문) → "질문 추가"에서 "텍스트" 동작을 고른다. 질문은 "설정에서 복사한 열쇠를 붙여 넣으세요"처럼 적고, 기본 답은 비운다.
+3. **공유하기 전에** "텍스트"와 기본 답이 비었는지 다시 본다. 남아 있으면 링크를 받은 사람이 내 열쇠를 갖게 된다. 열쇠를 넣어 시험했다면 지우고, 그 열쇠는 설정에서 폐기한다.
+4. 단축어의 공유 → "iCloud 링크 복사". 링크는 `https://www.icloud.com/shortcuts/…` 모양이다. 단축어에는 서비스 주소가 들어 있으므로 링크를 받은 사람은 주소를 알 수 있다.
+5. VM에 넣고 API만 다시 시작한다. 화면을 다시 빌드하거나 배포할 필요가 없다(API가 시작할 때 읽는다).
+
+   ```bash
+   sudo nano /etc/spt/app.env          # SHORTCUT_URL=https://www.icloud.com/shortcuts/…  (따옴표 없이)
+   sudo systemctl restart spt-api
+   ```
+
+6. 설정 화면을 새로 열어 "단축어 추가"가 보이는지 본다. 모양이 다르면 API는 값을 무시한다. 그 링크로 단축어를 새로 추가해 열쇠를 묻는지, 공유 메뉴에서 담기는지 확인한다.
+
+단축어를 고치면 다시 공유해 새 링크를 넣는다. 끄려면 `SHORTCUT_URL=`로 비우고 다시 시작한다.
+
 ## Discord webhook 암호화 키 (Owner)
 
 저장하는 webhook 주소는 `WEBHOOK_KEY`로 암호화한다(AES-256-GCM). 값이 없거나 64자리 16진수가 아니면 API는 뜨지만 webhook 저장은 `503`(`unavailable`)으로 거부한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
@@ -203,7 +224,7 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 ## 로그 보관 기간 (Owner)
 
-서버 로그는 systemd journal에 쌓인다. 앱 로그에는 주소를 남기지 않고 접근 로그도 끄지만, Caddy의 오류 로그에는 접속 IP가 들어갈 수 있다. journal의 기본 설정은 용량만 제한하므로, 화면 안내("최대 30일")에 맞게 VM에서 한 번 설정한다. `install.sh`는 이 설정을 하지 않으며, VM을 새로 만들면 다시 한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
+서버 로그는 systemd journal에 쌓인다. 앱 로그에는 주소를 남기지 않고 접근 로그도 끄지만, Caddy의 오류 로그에는 접속 IP가 들어갈 수 있다(`Authorization`·`Cookie` 값은 Caddy가 기본으로 가린다. `log_credentials`를 켜지 않는다). journal의 기본 설정은 용량만 제한하므로, 화면 안내("최대 30일")에 맞게 VM에서 한 번 설정한다. `install.sh`는 이 설정을 하지 않으며, VM을 새로 만들면 다시 한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
 
 ```bash
 sudo mkdir -p /etc/systemd/journald.conf.d
@@ -329,7 +350,8 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. 2026-12-30에 
 - 백업 뒤에 삭제한 계정이 되살아난다 → 다시 삭제한다.
 - ID 카운터(`sqlite_sequence`)도 되돌아가 계정·피드·글 ID가 다시 쓰일 수 있다. 다시 쓰인 계정 ID가 `deleted_accounts`에 있으면 다음 복구 때 새 계정이 지워진다 → 카운터를 복구 전 값으로 올린다.
 - 로그아웃한 세션이 되살아난다 → 세션을 모두 지운다(모두 다시 로그인).
-- 백업 뒤에 보낸 글이 Discord로 한 번 더 갈 수 있다. 백업 뒤에 뺀 초대는 다시 생기니 확인한다.
+- 폐기한 단축어 열쇠가 되살아난다 → 열쇠를 모두 지운다(설정에서 다시 만들어 단축어에 넣는다).
+- 백업 뒤에 보낸 글(그날 보낸 날짜 알림 포함. 지난 날짜의 알림은 "지남"이 되고 보내지 않는다)이 Discord로 한 번 더 갈 수 있다. 백업 뒤에 고친 메모와 알림 날짜는 사라지거나 되돌아온다. 백업 뒤에 뺀 초대는 다시 생기니 확인한다.
 
 1. Cloud Shell(VM 안에서 실행하면 VM 서비스 계정이라 `403`이 난다. `exit`로 나온다):
 
@@ -390,6 +412,7 @@ VM은 백업을 읽을 수 없으므로 Owner가 내려받는다. 2026-12-30에 
        echo 'DELETE FROM users WHERE id IN (SELECT user_id FROM deleted_accounts);'
        echo 'DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE feed_id = feeds.id);'
        echo 'DELETE FROM sessions;'
+       echo 'DELETE FROM save_keys;'
        echo 'COMMIT;'
      } | sudo -u spt-app sqlite3 -bail /var/lib/spt/app.db
      sudo systemctl start spt-api spt-job.timer spt-backup.timer spt-deploy.timer
@@ -440,6 +463,7 @@ VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 
 | `AUTH_SECRET` | 없음 | 코드·주소·IP의 HMAC 키(32자 이상) |
 | `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` | 없음 | 외부 서비스 키 |
 | `WEBHOOK_KEY` | 없음 | webhook 암호화 키(16진수 64자). 없으면 webhook을 저장할 수 없다 |
+| `SHORTCUT_URL` | 없음 | 만들어 둔 아이폰 단축어의 iCloud 공유 링크(`https://www.icloud.com/shortcuts/…`만). 없거나 모양이 다르면 화면에 링크가 없다 |
 
 로컬에서 화면으로 로그인하려면 `frontend/.env.example`을 `.env`로 복사하고(Cloudflare 시험용 site key), API의 `AUTH_SECRET`에는 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).
 

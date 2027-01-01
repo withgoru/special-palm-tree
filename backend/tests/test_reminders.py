@@ -433,3 +433,19 @@ def test_the_job_sends_what_is_due(world: World) -> None:
     )
 
     assert " reminders=1" in fields
+
+
+def test_a_link_saved_by_the_shortcut_takes_a_reminder(world: World) -> None:
+    client = world.client()
+    connect_discord(world)
+    key = client.post("/api/me/save-key").json()["secret"]
+    response = client.post(
+        "/api/shortcut",
+        json={"url": "https://example.com/shared"},
+        headers={"Authorization": f"Bearer {key}"},
+    )
+    assert response.status_code == 200
+    (entry,) = get(client, filter="links")["items"]
+    assert note(client, entry["id"]).status_code == 200
+    world.time = at("2027-03-02T09:00")
+    assert run(world, Discord()) == " reminders=1"
