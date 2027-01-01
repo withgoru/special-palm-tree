@@ -30,8 +30,9 @@ class Item:
     direct: bool = False  # that item is not a copy of a post
 
 
-# "unread" and "all" hold posts and saved items, "saved" the latter only.
-View = Literal["unread", "all", "saved"]
+# "unread" and "all" hold posts and saved items, "saved" the latter only, "links" the
+# addresses the user added by hand.
+View = Literal["unread", "all", "saved", "links"]
 # (time, id) of the last item of a page.
 Cursor = tuple[int, int]
 
@@ -106,7 +107,9 @@ def _saved(
     older, values = _after(after)
     conditions = ["items.owner_id = ?", _SHOWN, *older]
     values = [user_id, *values]
-    if view != "saved":
+    if view == "links":
+        conditions.append("items.is_link = 1")
+    elif view != "saved":
         conditions.append(f"NOT {_DOUBLE}")
         values.append(user_id)
     if view == "unread":
@@ -161,14 +164,15 @@ def page(
 ) -> tuple[list[Item], Cursor | None]:
     """The newest items after the cursor, and the cursor of the next page.
 
-    A chosen feed holds its posts only. "saved" takes no feed.
+    A chosen feed holds its posts only. "saved" and "links" take no feed.
     """
     # One more than a page tells whether another page follows.
     limit = size + 1
     rows: list[Item] = []
-    if view != "saved":
+    own = view in ("saved", "links")
+    if not own:
         rows = _posts(con, user_id, view == "unread", feed_id, after, limit)
-    if view == "saved" or feed_id is None:
+    if own or feed_id is None:
         rows += _saved(con, user_id, view, after, limit)
     rows.sort(key=lambda item: (item.time, item.id), reverse=True)
     items = _mark_saved(con, user_id, rows[:size])
@@ -188,6 +192,13 @@ def has_saved(con: sqlite3.Connection, user_id: int) -> bool:
 def unread_count(
     con: sqlite3.Connection, user_id: int, view: View, feed_id: int | None
 ) -> int:
+    if view == "links":
+        (links,) = con.execute(
+            "SELECT count(*) FROM items WHERE items.owner_id = ? "  # noqa: S608
+            f"AND items.is_link = 1 AND {_SHOWN} AND NOT {_READ}",
+            (user_id, user_id),
+        ).fetchone()
+        return links
     total = 0
     if view != "saved":
         where, scope = _scope(user_id, feed_id)
@@ -272,7 +283,14 @@ def read_all(
     """
     parts: list[str] = []
     values: list[int] = []
-    if view != "saved":
+    if view == "links":
+        # A link has no original, and no post is read along with it.
+        parts.append(
+            f"SELECT items.id FROM items WHERE items.owner_id = ? AND {_SHOWN} "  # noqa: S608
+            "AND items.is_link = 1 AND items.created_at <= ?"
+        )
+        values += [user_id, before]
+    elif view != "saved":
         where, scope = _scope(user_id, feed_id)
         posts = (
             "SELECT items.id FROM subscriptions "  # noqa: S608
@@ -285,7 +303,7 @@ def read_all(
             f"AND source_item_id IN ({posts})",
         ]
         values += [*scope, before, user_id, *scope, before]
-    if view == "saved" or feed_id is None:
+    if view != "links" and (view == "saved" or feed_id is None):
         parts += [
             f"SELECT items.id FROM items WHERE items.owner_id = ? AND {_SHOWN} "  # noqa: S608
             "AND items.created_at <= ?",
