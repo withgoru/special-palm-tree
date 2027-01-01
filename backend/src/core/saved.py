@@ -18,6 +18,13 @@ from core.text import html_to_text
 MAX_SAVED = 500
 SAVES_PER_HOUR = 30
 SAVE_WINDOW = 60 * 60
+# Of a text shared from an app, which holds an address among other words.
+MAX_SHARED = 10_000
+
+_ADDRESS = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
+# Punctuation of the sentence around an address.
+_AFTER = ".,;:!?'…。、，"
+_PAIRS = {")": "(", "]": "[", "}": "{"}
 
 # Query parameters that only tell where a visitor came from. utm_* too.
 _TRACKING = ("igsh", "igshid", "fbclid", "gclid")
@@ -71,6 +78,24 @@ def canonical_address(href: str) -> str:
     if len(kept) == len(parameters):
         return href
     return urlunsplit(parts._replace(query="&".join(kept)))
+
+
+def shared_address(text: str) -> str:
+    """The first address in a shared text. The text itself if it is one or has none."""
+    text = text.strip()
+    found = _ADDRESS.search(text)
+    # A bare address stays as typed, as on the screen.
+    if found is None or found[0] == text:
+        return text
+    address = found[0]
+    while address:
+        last = address[-1]
+        opening = _PAIRS.get(last)
+        unpaired = opening and address.count(opening) < address.count(last)
+        if last not in _AFTER and not unpaired:
+            break
+        address = address[:-1]
+    return address
 
 
 def saved_address(url: str, parse: Parse) -> str:

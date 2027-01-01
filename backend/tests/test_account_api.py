@@ -114,6 +114,11 @@ def seed(world: World, a: int, b: int) -> None:
             )
         for user in (a, b):
             con.execute(
+                "INSERT INTO save_keys (user_id, key_hash, created_at) "
+                "VALUES (?, ?, 1)",
+                (user, f"k{user}"),
+            )
+            con.execute(
                 "INSERT INTO rate_events (user_id, kind) VALUES (?, 'url_save')",
                 (user,),
             )
@@ -136,6 +141,7 @@ TABLES = (
     "invites",
     "sessions",
     "rate_events",
+    "save_keys",
     "subscriptions",
     "feeds",
     "items",
@@ -181,6 +187,7 @@ def test_deletes_exactly_the_users_data(world: World) -> None:
         "invites": lambda row: row["email"] == A,
         "sessions": lambda row: row["user_id"] == a,
         "rate_events": lambda row: row["user_id"] == a,
+        "save_keys": lambda row: row["user_id"] == a,
         "subscriptions": lambda row: row["user_id"] == a,
         "feeds": lambda row: row["id"] == 1,
         "items": lambda row: row["id"] in (10, 20, 22),

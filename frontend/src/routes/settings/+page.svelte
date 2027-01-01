@@ -8,6 +8,7 @@
 	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import { takeFocus } from '#lib/focus.js';
+	import SaveKeySetting from '#lib/components/SaveKeySetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -323,6 +324,8 @@
 		{/if}
 	{/if}
 </section>
+
+<SaveKeySetting />
 
 <section aria-labelledby="language-heading" class="mt-8">
 	<h2 id="language-heading" class="font-heading font-bold">{m.language_label()}</h2>
