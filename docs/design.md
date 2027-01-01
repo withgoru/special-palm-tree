@@ -243,7 +243,7 @@ docs/
 | `POST /api/items/{id}/page` | 내 저장 항목·구독 글의 페이지를 저장 없이 중계 (4절 "Reader") |
 | `GET /api/items?filter=unread\|all\|saved\|links&feed_id=&cursor=` | 통합 목록. `links`는 직접 넣은 주소만이고 `feed_id`를 무시한다(issue #91). `feed_id`는 내가 구독한 피드만(아니면 404) |
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
-| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`/`links`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
+| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`/`links`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`·`links`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 API가 처리하며, 감시는 본문 `ok`까지 확인 |
 | `GET /api/config` | 로그인 없음. `{"gtm_id"}`(설정 `GTM_ID`가 `^GTM-[A-Z0-9]+$`일 때만 그 값, 아니면 `null`). 공개 값만 돌려준다 |
 | `GET /api/health/backup` | 로그인 없음. 마지막 백업 업로드 성공이 36시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
@@ -256,7 +256,7 @@ docs/
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.
 - 목록은 내가 구독한 피드의 글과 내 저장 URL이며, `published_at`(없으면 `created_at`) 내림차순이다.
-- `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`, `saved_id`(같은 URL의 내 저장 항목, 없으면 `null`), `direct`(그 항목이 복사본이 아님)다. 저장 항목은 `feed_id`가 `null`이고 `source`가 비어 있다. 모든 페이지에 `has_saved`(저장 항목이 있는지)를 함께 준다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `filter=saved`는 `feed_id`를 무시한다. `feed_id`를 고르면 그 피드의 글만 보인다.
+- `GET /api/items`는 `{"items", "next_cursor", "time", "unread"}`를 돌려준다. 한 번에 30개이고, 글 객체는 `id`, `feed_id`, `source`(피드 이름, 없으면 주소), `url`, `title`, `summary`(앞 200자), `time`(`published_at`, 없으면 `created_at`), `read`, `saved_id`(같은 URL의 내 저장 항목, 없으면 `null`), `direct`(그 항목이 복사본이 아님)다. 저장 항목은 `feed_id`가 `null`이고 `source`가 비어 있다. 모든 페이지에 `has_saved`(저장 항목이 있는지)를 함께 준다. `time`은 서버 시각이고, `unread`(고른 피드의 안 읽은 수)는 첫 페이지에만 있고 그 밖에는 `null`이다. `PATCH /api/items/{id}`의 본문은 `{"read": true|false}`다. `filter=saved`와 `filter=links`는 `feed_id`를 무시한다. `feed_id`를 고르면 그 피드의 글만 보인다.
 - `POST /api/items`(`{"url", "notify"}`)는 `201`로 글 객체를, `POST /api/items/{id}/save`는 `{"saved_id", "direct"}`를 돌려준다. 저장 API의 오류: `400 blocked_url`, `404 not_found`, `409 already_saved`·`save_limit`·`saved_directly`(직접 저장한 URL은 `DELETE /api/items/{id}`로 지운다), `429 rate_limited`·`save_busy`. `already_saved`는 기존 저장 항목의 `id`와 저장된 `url`을 함께 준다(`{"error", "id", "url"}`).
 - 모든 조회와 변경은 세션의 `user_id`로 범위를 좁힌다. 남의 것은 `404`로 답한다. 두 사용자를 만들어 확인하는 테스트를 둔다.
 

@@ -300,3 +300,10 @@ def test_a_saved_address_is_a_link_and_a_saved_post_is_not(world: World) -> None
     assert [entry["url"] for entry in get(client, filter="links")["items"]] == [
         "https://e.example/a"
     ]
+
+
+def test_the_link_list_ignores_a_feed(world: World) -> None:
+    client = world.client()
+
+    assert get(client, filter="links", feed_id=999)["items"] == []
+    assert read_all(client, 100, filter="links", feed_id=999).status_code == 200

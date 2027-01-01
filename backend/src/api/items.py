@@ -102,8 +102,8 @@ def list_items(
     after = None if cursor is None else _cursor(cursor)
     # Taken before the reading: "read all" must not cover what was stored after it.
     time = ctx.now()
-    # Saved items belong to no feed.
-    if filter_ == "saved":
+    # Saved items and links belong to no feed.
+    if filter_ in ("saved", "links"):
         feed_id = None
     _check_feed(con, user.id, feed_id)
     items, more = page(con, user.id, filter_, feed_id, after)
@@ -185,7 +185,7 @@ def delete_item(item_id: ItemId, user: CurrentUser, con: Db) -> dict[str, str]:
 def mark_all_read(
     body: ReadAll, user: CurrentUser, ctx: Ctx, con: Db
 ) -> dict[str, str]:
-    feed_id = None if body.filter == "saved" else body.feed_id
+    feed_id = None if body.filter in ("saved", "links") else body.feed_id
     _check_feed(con, user.id, feed_id)
     now = ctx.now()
     read_all(con, user.id, body.filter, feed_id, min(body.before, now), now)
