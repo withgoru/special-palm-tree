@@ -106,17 +106,34 @@ def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> No
     """Count one direct save, refused or not later on."""
     with write(con):
         _check_new(con, user_id, saved_key(address))
-        (recent,) = con.execute(
-            "SELECT count(*) FROM rate_events "
-            "WHERE user_id = ? AND kind = ? AND created_at > ?",
-            (user_id, RATE_KIND, now - SAVE_WINDOW),
-        ).fetchone()
-        if recent >= SAVES_PER_HOUR:
-            raise Refused("rate_limited")
-        con.execute(
-            "INSERT INTO rate_events (user_id, kind, created_at) VALUES (?, ?, ?)",
-            (user_id, RATE_KIND, now),
-        )
+        _count_save(con, user_id, now)
+
+
+def reserve_silently(
+    con: sqlite3.Connection, user_id: int, address: str, now: int
+) -> None:
+    """reserve() for a caller that must not learn what is saved (issue #96).
+
+    Every attempt is counted, and the limits refuse saved and new addresses alike.
+    add_url() still refuses a saved one.
+    """
+    with write(con):
+        _check_limit(con, user_id)
+        _count_save(con, user_id, now)
+
+
+def _count_save(con: sqlite3.Connection, user_id: int, now: int) -> None:
+    (recent,) = con.execute(
+        "SELECT count(*) FROM rate_events "
+        "WHERE user_id = ? AND kind = ? AND created_at > ?",
+        (user_id, RATE_KIND, now - SAVE_WINDOW),
+    ).fetchone()
+    if recent >= SAVES_PER_HOUR:
+        raise Refused("rate_limited")
+    con.execute(
+        "INSERT INTO rate_events (user_id, kind, created_at) VALUES (?, ?, ?)",
+        (user_id, RATE_KIND, now),
+    )
 
 
 def add_url(

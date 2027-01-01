@@ -135,36 +135,48 @@ def _link(
     return asdict(replace(item, pending=pending))
 
 
-@router.post("", status_code=201)
-async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
-    """Store an address. No page is fetched: the job reads it. It is never logged."""
+async def store_link(
+    ctx: Context,
+    user_id: int,
+    url: str,
+    *,
+    notify: bool,
+    reserve: Callable[[Connection, int, str, int], None] = reserve,
+) -> dict[str, Any]:
+    """Store an address. No page is fetched: the job reads it. It is never logged.
+
+    Raises Refused for the caller to answer.
+    """
     parse = partial(parse_url, service_domain=ctx.settings.service_domain)
     try:
-        address = saved_address(body.url, parse)
+        address = saved_address(url, parse)
     except FeedError as error:
         raise ApiError(400, error.code) from None
     now = ctx.now()
-    try:
-        # A bookmarked post becomes a link: nothing is fetched or counted.
-        if bookmark := await run_in_threadpool(
-            _with_db, ctx, lambda con: adopt(con, user.id, address, now)
-        ):
-            return _link(*bookmark)
-        await run_in_threadpool(
-            _with_db, ctx, lambda con: reserve(con, user.id, address, now)
-        )
-        # A name that leads to a private address is refused while the user can be told.
-        if await names_private_address(parse(address, None), ctx.resolve):
-            raise ApiError(400, "blocked_url")
-        item_id = await run_in_threadpool(
-            _with_db,
-            ctx,
-            lambda con: add_url(con, user.id, address, now, body.notify),
-        )
-    except Refused as error:
-        raise _refused(error) from None
+    # A bookmarked post becomes a link: nothing is fetched or counted.
+    if bookmark := await run_in_threadpool(
+        _with_db, ctx, lambda con: adopt(con, user_id, address, now)
+    ):
+        return _link(*bookmark)
+    await run_in_threadpool(
+        _with_db, ctx, lambda con: reserve(con, user_id, address, now)
+    )
+    # A name that leads to a private address is refused while the user can be told.
+    if await names_private_address(parse(address, None), ctx.resolve):
+        raise ApiError(400, "blocked_url")
+    item_id = await run_in_threadpool(
+        _with_db, ctx, lambda con: add_url(con, user_id, address, now, notify)
+    )
     title = address[:MAX_TITLE]
     return _link(item_id, address, title, "", now, False, pending=True)
+
+
+@router.post("", status_code=201)
+async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
+    try:
+        return await store_link(ctx, user.id, body.url, notify=body.notify)
+    except Refused as error:
+        raise _refused(error) from None
 
 
 @router.post("/{item_id}/save")
