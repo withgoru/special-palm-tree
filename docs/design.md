@@ -84,7 +84,7 @@ docs/
 - 시각은 모두 unix 초(UTC) 정수다. 실제 제약과 인덱스는 `backend/migrations/`가 기준이다. 계정, 피드, 글의 ID는 다시 쓰지 않는다(`AUTOINCREMENT`).
 - `dedupe_key`: 피드 글은 `guid`, 없으면 `link`, 둘 다 없으면 제목+발행일을 해시한 값. `(feed_id, dedupe_key)`는 unique다.
 - 블로그 주소를 옮기면 `guid`가 함께 바뀌어 지난 글이 모두 새 글이 된다(issue #86). 그래서 새 글이라도 발행일이 7일보다 오래되면 목록에만 넣고 보내지 않는다. 받은 글 중 이미 아는 것이 하나도 없으면 구독 직후처럼 최근 5개까지만 보낸다.
-- 저장 URL은 `dedupe_key`에 정규화한 URL의 해시를 넣고, `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다. 저장 URL은 `utm_*`, `igsh`, `igshid`, `fbclid`, `gclid`를 빼고 저장하며 네이버 블로그 글은 `https://blog.naver.com/{id}/{logNo}`로 통일한다. 글의 '저장됨' 판정도 같은 형태로 비교한다.
+- 저장 URL은 `dedupe_key`에 입력해 정규화한 URL의 해시를 넣고(작업에서 `url`이 글 주소로 바뀌어도 키는 그대로다), `(owner_id, dedupe_key) WHERE feed_id IS NULL` 부분 unique 인덱스를 둔다. 저장 URL은 `utm_*`, `igsh`, `igshid`, `fbclid`, `gclid`를 빼고 저장하며 네이버 블로그 글은 `https://blog.naver.com/{id}/{logNo}`로 통일한다. 글의 '저장됨' 판정도 같은 형태로 비교한다.
 - 구독을 끊으면 그 사용자의 읽음 상태와 `deliveries` 행(상태와 관계없이)을 지운다. 구독자가 없어진 피드는 글과 함께 지운다.
 - 저장 URL을 삭제하면 그 읽음 상태와 `deliveries` 행도 지운다.
 - 계정을 삭제하면 그 사용자의 세션, 구독, 저장 URL, 읽음 상태, `deliveries` 행, webhook, `rate_events`, 그 주소의 `invites` 행을 지운다. 다시 가입하려면 새 초대가 필요하다. 해시만 담긴 로그인 코드는 발송 제한 계산을 위해 24시간 뒤 정리에 맡긴다. 삭제한 데이터는 백업 보관 기간(30일) 동안 백업에 남는다. 계정을 삭제하면 `deleted_accounts`에 `user_id`와 시각만 남긴다. 백업으로 복구할 때는 **복구 전에** 이 표와 ID 카운터(`sqlite_sequence`)를 내보내고, 복구 뒤 둘을 되돌려 넣고 해당 계정을 다시 삭제한다([operations.md](operations.md) "복구").

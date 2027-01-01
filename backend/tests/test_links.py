@@ -151,7 +151,9 @@ def test_a_redirect_to_a_naver_post_is_not_requested(world: World, target: str) 
 
     assert (body["url"], body["title"]) == (POST, "글 제목")
     assert web.requested == [SHORT, "https://link.example/x", RSS]
+    # By the address of the post and by the short link.
     assert code_of(save(client, POST)) == (409, "already_saved")
+    assert code_of(save(client, SHORT)) == (409, "already_saved")
 
 
 @pytest.mark.parametrize("copy", [False, True])

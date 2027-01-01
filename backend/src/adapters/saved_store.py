@@ -170,12 +170,12 @@ def finish_link(
                 key = saved_key(link.address)
                 other = saved_by_key(con, user_id, [key]).get(key)
                 # Saved already under what a short link leads to: both rows stay,
-                # each under its own address.
+                # each under its own address. The key stays that of what was typed,
+                # so that saving the short link again is refused.
                 if other is None or other.id == item_id:
                     url = link.address
                     con.execute(
-                        "UPDATE items SET url = ?, dedupe_key = ? WHERE id = ?",
-                        (url, key, item_id),
+                        "UPDATE items SET url = ? WHERE id = ?", (url, item_id)
                     )
             con.execute(
                 "UPDATE items SET title = ?, summary = ? WHERE id = ?",
