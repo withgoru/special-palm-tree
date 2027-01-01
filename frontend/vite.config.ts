@@ -4,8 +4,10 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import Icons from 'unplugin-icons/vite';
 import { defineConfig } from 'vitest/config';
+import { buildLabel } from './build-label.ts';
 
 export default defineConfig({
+	define: { __BUILD_LABEL__: JSON.stringify(buildLabel()) },
 	plugins: [
 		paraglideVitePlugin({
 			project: './project.inlang',
@@ -30,6 +32,6 @@ export default defineConfig({
 	// Fonts stay files on this origin instead of data: URIs.
 	build: { assetsInlineLimit: 0 },
 	test: {
-		include: ['src/**/*.test.ts']
+		include: ['src/**/*.test.ts', '*.test.ts']
 	}
 });
