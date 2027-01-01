@@ -12,7 +12,8 @@ import {
 	setRead,
 	unsavePost,
 	webUrl,
-	catchUp
+	catchUp,
+	fillPending
 } from './items';
 
 const answer = (status: number, body: unknown) =>
@@ -154,5 +155,21 @@ describe('catchUp', () => {
 		const fresh = page(200, [link(40, 200)], 'next');
 
 		expect(catchUp(page(100, [link(1, 50)]), fresh)).toBe(fresh);
+	});
+});
+
+describe('fillPending', () => {
+	it('fills only what was pending and has been read', () => {
+		const link = (id: number, title: string, pending: boolean) =>
+			({ id, title, pending, url: 'u' + id, summary: '' }) as Item;
+		const items = [link(1, 'u1', true), link(2, 'u2', true), link(3, 'own', false)];
+
+		fillPending(items, [link(1, 'Title', false), link(2, 'u2', true), link(3, 'other', false)]);
+
+		expect(items.map((item) => [item.title, item.pending])).toEqual([
+			['Title', false],
+			['u2', true],
+			['own', false]
+		]);
 	});
 });
