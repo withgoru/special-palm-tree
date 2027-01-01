@@ -30,7 +30,9 @@
 	// svelte-ignore state_referenced_locally
 	let date = $state(item.remind_on ?? '');
 	let saving = $state(false);
-	let problem = $state<string>();
+	// About what is in the date field, apart from a failure to store.
+	let dateProblem = $state<string>();
+	let failed = $state(false);
 	let memoInput = $state<HTMLInputElement | null>(null);
 	let dateInput = $state<HTMLInputElement | null>(null);
 
@@ -47,11 +49,12 @@
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving) return;
-		problem = undefined;
+		dateProblem = undefined;
+		failed = false;
 		// A date typed in part has no value: saving it would clear the stored one.
-		if (dateInput?.validity.badInput) problem = m.remind_bad_date();
-		else if (date && date !== item.remind_on && date < moment.date) problem = m.remind_past();
-		if (problem !== undefined) {
+		if (dateInput?.validity.badInput) dateProblem = m.remind_bad_date();
+		else if (date && date !== item.remind_on && date < moment.date) dateProblem = m.remind_past();
+		if (dateProblem !== undefined) {
 			dateInput?.focus();
 			return;
 		}
@@ -59,14 +62,15 @@
 		const error = await onsave(memo, date || null);
 		saving = false;
 		if (error === undefined) return;
-		problem = error === 'past_date' ? m.remind_past() : m.error_failed();
+		if (error === 'past_date') dateProblem = m.remind_past();
+		else failed = true;
 	}
 
 	function clear() {
 		date = '';
 		// An entry typed in part leaves the value empty already.
 		if (dateInput) dateInput.value = '';
-		problem = undefined;
+		dateProblem = undefined;
 		dateInput?.focus();
 	}
 
@@ -78,7 +82,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
-	class="border-input flex basis-full flex-col gap-1 rounded-lg border p-3"
+	class="border-input flex min-w-0 basis-full flex-col gap-1 rounded-lg border p-3"
 	aria-label={m.link_edit_of({ title: item.title })}
 	novalidate
 	onsubmit={save}
@@ -102,9 +106,9 @@
 		type="date"
 		min={moment.date}
 		readonly={saving}
-		aria-invalid={problem !== undefined}
-		aria-describedby="remind-hint-{item.id}"
-		oninput={() => (problem = undefined)}
+		aria-invalid={dateProblem !== undefined}
+		aria-describedby="remind-hint-{item.id} remind-error-{item.id}"
+		oninput={() => (dateProblem = undefined)}
 	/>
 	<div id="remind-hint-{item.id}" class="text-muted-foreground text-sm">
 		<p>{hint}</p>
@@ -119,8 +123,13 @@
 		{/if}
 	</div>
 	<div aria-live="polite">
-		{#if problem !== undefined}
-			<p class="text-destructive text-sm">{problem}</p>
+		<div id="remind-error-{item.id}">
+			{#if dateProblem !== undefined}
+				<p class="text-destructive text-sm">{dateProblem}</p>
+			{/if}
+		</div>
+		{#if failed}
+			<p class="text-destructive text-sm">{m.error_failed()}</p>
 		{/if}
 	</div>
 	<div class="mt-1 flex flex-wrap gap-2">

@@ -105,7 +105,9 @@ def reminding(world: World, memo: str = "") -> tuple[TestClient, int]:
         ("2027-03-02T08:29", "wait"),
         ("2027-03-02T08:30", "due"),
         ("2027-03-02T23:59", "due"),
-        ("2027-03-03T00:00", "over"),
+        ("2027-03-03T00:00", "due"),
+        ("2027-03-03T00:29", "due"),
+        ("2027-03-03T00:30", "over"),
     ],
 )
 def test_the_window_of_a_day(now: str, result: str) -> None:
@@ -268,7 +270,7 @@ def test_without_a_webhook_it_is_missed_and_never_sent(
 
 def test_a_day_that_passed_without_a_run_is_missed(world: World) -> None:
     _, item_id = reminding(world)
-    world.time = at("2027-03-03T00:00")
+    world.time = at("2027-03-03T00:30")
     discord = Discord()
     run(world, discord)
     assert (discord.bodies, status(world, item_id)) == ([], "missed")
@@ -293,9 +295,63 @@ def test_a_changed_time_of_day_is_followed(world: World) -> None:
     assert run(world, Discord()) == " reminders=1"
 
 
+def at_the_end_of_the_day(world: World, links: int = 1) -> TestClient:
+    """Reminders on DAY at 23:59, with a webhook."""
+    client = world.client()
+    connect_discord(world)
+    for n in range(links):
+        note(client, link(client, n))
+    client.put("/api/me/reminder", json={"time": "23:59", "time_zone": SEOUL})
+    world.time = at("2027-03-02T23:59")
+    return client
+
+
+def statuses(world: World) -> list[object]:
+    return [row[0] for row in world.sql("SELECT status FROM reminders")]
+
+
+def test_what_one_run_cannot_send_goes_after_midnight(world: World) -> None:
+    client = at_the_end_of_the_day(world, REMINDER_MESSAGES * BATCH + 1)
+    discord = Discord()
+    assert run(world, discord) == f" reminders={1}"
+    world.time += 60
+    # Still shown as waiting, not as missed.
+    shown = get(client, filter="links")["items"]
+    assert "waiting" in {entry["remind_status"] for entry in shown}
+    while run(world, discord):
+        pass
+    assert set(statuses(world)) == {"sent"}
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_late_reminder_survives_midnight(world: World, failed: bool) -> None:
+    """A run that was skipped, or a try that failed, at 23:59."""
+    at_the_end_of_the_day(world)
+    discord = Discord()
+    if failed:
+        discord.replies = [ServiceError("timeout")]
+        run(world, discord)
+    world.time += 120
+    assert run(world, discord) == " reminders=1"
+    assert statuses(world) == ["sent"]
+
+
+def test_no_grace_for_a_disconnected_webhook(world: World) -> None:
+    at_the_end_of_the_day(world)
+    world.sql("UPDATE users SET webhook_status = 'invalid'")
+    discord = Discord()
+    run(world, discord)
+    connect_discord(world)
+    world.time += 120
+    run(world, discord)
+    assert (discord.bodies, statuses(world)) == ([], ["missed"])
+
+
 @pytest.mark.parametrize(
     "body",
     [
+        {"time": "08:30", "time_zone": "localtime"},
+        {"time": "08:30", "time_zone": "Factory"},
         {"time": "25:00", "time_zone": SEOUL},
         {"time": "08:30", "time_zone": "Mars/Base"},
         {"time": "08:30", "time_zone": "../etc"},
@@ -333,7 +389,7 @@ def test_a_rate_limit_waits_but_not_past_the_day(world: World) -> None:
     world.time = at("2027-03-02T09:00")
     assert run(world, discord) == " reminder_error=http_429"
     assert world.sql("SELECT attempts FROM reminders") == [(0,)]
-    world.time = at("2027-03-03T09:00")
+    world.time = at("2027-03-03T00:30")
     run(world, discord)
     assert (len(discord.bodies), status(world, item_id)) == (1, "missed")
 

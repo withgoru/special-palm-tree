@@ -24,6 +24,20 @@ export type Note = Pick<Item, 'memo' | 'remind_on' | 'remind_status' | 'read'> &
 	remind: Remind;
 };
 
+/**
+ * What the list says about reminders once a link is gone. Only the server knows whether
+ * others wait, on this page or a later one, so it is asked if the link's one was waiting.
+ */
+export async function remindWithout(
+	gone: Pick<Item, 'remind_status'>,
+	remind: Remind | undefined,
+	read: () => Promise<{ ok: true; data: { remind?: Remind } } | { ok: false }>
+) {
+	if (!remind || gone.remind_status !== 'waiting') return remind;
+	const result = await read();
+	return result.ok ? (result.data.remind ?? remind) : remind;
+}
+
 export interface ReminderTime {
 	remind_time: string;
 	time_zone: string | null;

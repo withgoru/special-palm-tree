@@ -29,7 +29,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { pollPending } from '#lib/pending.js';
 	import { Keeper } from '#lib/reader/keeper.svelte.js';
-	import { saveNote } from '#lib/reminder.js';
+	import { remindWithout, saveNote } from '#lib/reminder.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
 
 	const tabs = [
@@ -381,6 +381,11 @@
 		if (!gone.read && list.unread != null) list.unread = Math.max(0, list.unread - 1);
 		// More may be left than was read.
 		if (!list.items.length) await load(true);
+		else {
+			const seen = generation;
+			const remind = await remindWithout(gone, list.remind, () => listItems(fetch, 'links'));
+			if (seen === generation && list) list.remind = remind;
+		}
 		await tick();
 		const active = document.activeElement;
 		if (active && active !== document.body) return;

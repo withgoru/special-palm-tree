@@ -197,10 +197,10 @@ docs/
 - 알림은 링크마다 날짜 하나다. 시각(`remind_minute`, 기본 08:30)과 시간대(`time_zone`)는 사용자마다 하나이며 설정에서 바꾼다. 시간대가 없는 사용자는 처음 날짜를 넣을 때 브라우저의 시간대를 저장한다. 날짜만 저장하므로 시각·시간대를 바꾸면 남은 알림이 새 값을 따른다.
 - 날짜를 새로 넣거나 바꾸면 `waiting`으로 만들고 읽은 링크는 안 읽음으로 바꾼다. 날짜가 그대로면(메모만 고치면) 알림과 읽음 상태를 건드리지 않는다. 날짜를 지우면 알림 행을 지운다. 그 시간대에서 지난 날짜는 새로 넣을 수 없다(`past_date`).
 - 미리 `deliveries`에 넣지 않는다. 작업이 매 실행에 `waiting` 알림을 보고 판단한다.
-  - 날짜가 지났으면 `missed`("지남"). 작업이 하루 내내 멈췄던 경우도 같다. 나중에 보내지 않는다.
-  - 그날 시각이 지났고 링크가 읽혔으면 `read`: 보내지 않으며, 다시 안 읽음으로 바꿔도 보내지 않는다.
+  - 포기하는 때는 그 시간대에서 그 날짜가 끝나고 30분 뒤(다음 날 00:30)다. 그때까지 남은 `waiting`은 `missed`("지남")이며 나중에 보내지 않는다. 30분은 늦은 시각(23:59)의 밀린 메시지, 건너뛴 실행, 재시도를 위한 것이다.
+  - 알림 시각부터 포기하기 전까지의 첫 실행에서 링크가 읽혔으면 `read`: 보내지 않으며, 다시 안 읽음으로 바꿔도 보내지 않는다.
   - 그 시점에 webhook이 없거나 `invalid`면 `missed`. 다시 연결해도 보내지 않는다.
-  - 그 밖에는 보낸다. 실패하면 전송과 같은 간격으로 그날 안에서 다시 시도하고, 5번 실패하거나 날짜가 넘어가면 `missed`다. `429`는 시도에 넣지 않고 그 webhook의 전송을 함께 멈춘다. `401`·`404`는 webhook을 `invalid`로 바꾸고 `missed`다. 저장한 webhook을 풀 수 없으면 그날 동안 기다린다.
+  - 그 밖에는 보낸다. 실패하면 전송과 같은 간격으로 다시 시도하고, 5번 실패하거나 포기하는 때가 되면 `missed`다. `429`는 시도에 넣지 않고 그 webhook의 전송을 함께 멈춘다. `401`·`404`는 webhook을 `invalid`로 바꾸고 `missed`다. 저장한 webhook을 풀 수 없으면 포기하는 때까지 기다린다.
 - 그날 시각이 이미 지난 뒤에 오늘 날짜를 넣으면 다음 실행에 보낸다.
 - 서머타임: 건너뛰는 시각은 시계로 한 시간 뒤에, 두 번 오는 시각은 첫 번째에 보낸다. 날짜 단위로 한 번만 보낸다.
 - 메시지는 사용자당 링크 5개를 한 메시지로 묶고, 한 실행에 최대 2개 메시지다. 실행을 시작한 지 30초가 지나면 새로 보내지 않는다(작업의 `TimeoutStartSec` 90초 안에서 수집 시간을 남긴다). embed footer는 `알림`/`Reminder`, 설명은 메모와 요약(메모가 있으면 150자까지)이며 Markdown을 이스케이프하고 `allowed_mentions`는 비운다.
@@ -289,7 +289,7 @@ docs/
 - `DELETE /api/me`(`{"confirm"}`)는 확인 문구가 `delete my account` 또는 `계정 삭제`일 때만 3절의 대상을 한 트랜잭션으로 지우고 세션 쿠키를 지운다. 앞뒤 공백, 영문 대소문자, 한글 조합 방식(NFC)은 가리지 않으며, 화면 언어가 계정의 `locale`과 다를 수 있어 두 문구를 모두 받는다. 오류: `400 invalid_request`(본문 없음), `400 confirmation_mismatch`. 삭제와 겹쳐 이미 시작한 Discord 전송 한 건은 도착할 수 있다.
 - `GET /api/me`는 `account`(4절 "Reader"), `email`, `locale`, `webhook_status`, `webhook_last4`(없거나 풀 수 없으면 `null`), `remind_time`(`HH:MM`), `time_zone`(없으면 `null`)을 돌려준다.
 - `PATCH /api/items/{id}/note`(`{"memo", "remind_on", "time_zone"}`)의 `remind_on`은 `YYYY-MM-DD` 또는 `null`(해제)이고 `time_zone`은 시간대가 없는 사용자에게만 쓴다. `{"memo", "remind_on", "remind_status", "read", "remind"}`를 돌려준다. 오류: `400 invalid_request`·`past_date`, `404 not_found`(내 링크가 아님). `PUT /api/me/reminder`는 `{"remind_time", "time_zone"}`를 돌려주며 잘못된 값은 `400 invalid_request`다.
-- 글 객체의 `memo`, `remind_on`, `remind_status`는 링크에만 값이 있다. `filter=links` 응답에는 `remind`(`{"time", "time_zone", "connected", "waiting"}`)가 더 있다. 날짜가 지난 `waiting`은 `missed`로 돌려준다.
+- 글 객체의 `memo`, `remind_on`, `remind_status`는 링크에만 값이 있다. `filter=links` 응답에는 `remind`(`{"time", "time_zone", "connected", "waiting"}`)가 더 있다. 포기하는 때가 지난 `waiting`은 `missed`로 돌려준다.
 - `PUT /api/me/webhook`(`{"url"}`)은 `{"webhook_status", "webhook_last4"}`를 돌려준다. 오류: `400 invalid_webhook_url`, `422 webhook_rejected`(Discord 거부), `429 rate_limited`, `502 discord_unavailable`(Discord `429`·`5xx`·연결 실패), `503 unavailable`(키 없음), `409 webhook_changed`(시험 전송 중에 webhook이 바뀜).
 - 구독 객체는 `id`, `url`, `title`(없으면 `null`), `status`, `last_error`, `last_success_at`, `notify`다. `GET /api/feeds`는 `{"feeds": [...]}`(구독한 순), `POST /api/feeds`(`{"url"}`)는 `201`, `resume`은 `200`으로 객체를 돌려준다.
 - 구독 API의 오류: `400 invalid_request`, `400 blocked_url`(형식·허용 안 되는 주소), `404 not_found`, `409 already_subscribed`·`feed_limit_user`·`feed_limit_total`·`not_stopped`, `429 rate_limited`·`resume_limited`, `422`는 가져오기·해석 실패(`feed_not_found`, `not_feed`, `invalid_xml`, `dtd_forbidden`, `blocked_url`, `too_large`, `too_many_redirects`, `unsupported_encoding`, `timeout`, `network`, `http_NNN`, `failed`). `last_error`도 같은 코드다.

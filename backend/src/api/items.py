@@ -40,12 +40,11 @@ from api.deps import ApiError, Context, Ctx, CurrentUser, Db
 from core.feed import FeedError
 from core.items import MAX_TITLE, MAX_URL
 from core.reminder import (
-    DEFAULT_ZONE,
     MAX_MEMO,
     is_time_zone,
+    oldest_open,
     parse_date,
     time_text,
-    today,
 )
 from core.saved import saved_address
 
@@ -97,9 +96,9 @@ def _remind(settings: Preferences) -> dict[str, Any]:
     }
 
 
-def _status(status: str | None, remind_on: str | None, day: str) -> str | None:
-    """A day that is over shows as missed before the job has run."""
-    if status == "waiting" and remind_on is not None and remind_on < day:
+def _status(status: str | None, remind_on: str | None, oldest: str) -> str | None:
+    """What is past sending shows as missed before the job has run."""
+    if status == "waiting" and remind_on is not None and remind_on < oldest:
         return "missed"
     return status
 
@@ -149,11 +148,11 @@ def list_items(
     if filter_ == "links":
         settings = preferences(con, user.id)
         remind = {"remind": _remind(settings)}
-        day = today(time, settings.time_zone or DEFAULT_ZONE)
+        oldest = oldest_open(time, settings.time_zone)
         items = [
             replace(
                 item,
-                remind_status=_status(item.remind_status, item.remind_on, day),
+                remind_status=_status(item.remind_status, item.remind_on, oldest),
             )
             for item in items
         ]
@@ -305,11 +304,11 @@ def change_note(
     if note is None:
         raise ApiError(404, "not_found")
     settings = preferences(con, user.id)
-    day = today(now, settings.time_zone or DEFAULT_ZONE)
+    oldest = oldest_open(now, settings.time_zone)
     return {
         "memo": note.memo,
         "remind_on": note.remind_on,
-        "remind_status": _status(note.status, note.remind_on, day),
+        "remind_status": _status(note.status, note.remind_on, oldest),
         "read": note.read,
         "remind": _remind(settings),
     }

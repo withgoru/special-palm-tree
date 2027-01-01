@@ -30,6 +30,14 @@ describe('LinkEditor', () => {
 		expect(body).toContain('Clear date');
 	});
 
+	it('ties the date to its hint and to the place of its error', () => {
+		const body = editor();
+
+		expect(body).toContain('aria-describedby="remind-hint-4 remind-error-4"');
+		expect(body).toContain('id="remind-error-4"');
+		expect(body).toContain('aria-invalid="false"');
+	});
+
 	it('says when nothing can be sent', () => {
 		expect(editor({}, false)).toContain('Discord is not connected');
 		expect(editor()).not.toContain('Discord is not connected');

@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clockText, dateText, momentIn, reminderText, saveNote } from './reminder.js';
+import {
+	clockText,
+	dateText,
+	momentIn,
+	reminderText,
+	remindWithout,
+	saveNote
+} from './reminder.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 
 overwriteGetLocale(() => 'en');
@@ -53,5 +60,24 @@ describe('saveNote', () => {
 			remind_on: null,
 			time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone
 		});
+	});
+});
+
+describe('remindWithout', () => {
+	const remind = { time: '08:30', time_zone: 'UTC', connected: false, waiting: true };
+	const none = { ...remind, waiting: false };
+	const answer = () => Promise.resolve({ ok: true as const, data: { remind: none } });
+
+	it('asks the server when the gone link had a reminder to come', async () => {
+		expect(await remindWithout({ remind_status: 'waiting' }, remind, answer)).toEqual(none);
+	});
+
+	it('keeps what it knows otherwise, or without an answer', async () => {
+		const read = vi.fn(answer);
+		expect(await remindWithout({ remind_status: 'sent' }, remind, read)).toBe(remind);
+		expect(await remindWithout({ remind_status: null }, remind, read)).toBe(remind);
+		expect(read).not.toHaveBeenCalled();
+		const failed = () => Promise.resolve({ ok: false as const });
+		expect(await remindWithout({ remind_status: 'waiting' }, remind, failed)).toBe(remind);
 	});
 });

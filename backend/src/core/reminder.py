@@ -1,7 +1,8 @@
 """When the reminder of a link is due, in the time zone of its user (design.md 4).
 
-A reminder is for one day: it is sent from its time until that day is over there,
-and never after.
+A reminder is for one day: it is sent from its time on that day. What could not go
+out by midnight there (a late time, a run that was skipped, a send to be tried again)
+still may for GRACE seconds, and never after that.
 """
 
 import re
@@ -12,6 +13,11 @@ from zoneinfo import ZoneInfo, available_timezones
 
 MAX_MEMO = 200
 DEFAULT_ZONE = "UTC"
+# Seconds after the day in which its reminders are not yet given up. Longer than the
+# retries of a send (core/delivery.py) take.
+GRACE = 30 * 60
+# Names of the system's zone data that stand for no place.
+_NOT_ZONES = frozenset({"localtime", "Factory"})
 # No zone is further ahead of UTC.
 _MAX_OFFSET = 14 * 3600
 
@@ -23,7 +29,7 @@ Due = Literal["wait", "due", "over"]
 
 @cache
 def _zones() -> frozenset[str]:
-    return frozenset(available_timezones())
+    return frozenset(available_timezones()) - _NOT_ZONES
 
 
 def is_time_zone(name: str) -> bool:
@@ -59,20 +65,29 @@ def today(now: int, zone: str | None) -> str:
     return datetime.fromtimestamp(now, _zone(zone)).date().isoformat()
 
 
+def oldest_open(now: int, zone: str | None) -> str:
+    """The earliest date whose reminders are not given up yet."""
+    return today(now - GRACE, zone)
+
+
 def latest_today(now: int) -> str:
     """No zone has a later date than this: later reminders need no look."""
     return datetime.fromtimestamp(now + _MAX_OFFSET, UTC).date().isoformat()
 
 
 def when(on_date: str, minute: int, zone: str | None, now: int) -> Due:
-    """Where now is against a reminder: before its time, on its day or after it.
+    """Where now is against a reminder: before its time, while it may be sent, or
+    after that.
 
     A time that a clock change skips is reached an hour later by the clock; one that
     occurs twice is reached the first time.
     """
     current = today(now, zone)
-    if on_date != current:
-        return "wait" if on_date > current else "over"
+    if on_date > current:
+        return "wait"
+    if on_date < current:
+        # Its time was before that midnight.
+        return "over" if on_date < oldest_open(now, zone) else "due"
     moment = datetime.combine(
         date.fromisoformat(on_date), time(minute // 60, minute % 60), _zone(zone)
     )
