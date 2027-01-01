@@ -22,14 +22,15 @@ def reserve(
 ) -> tuple[str, bool] | None:
     """Count one fetch and return the address of the item and whether it is a link.
 
-    A link is an address the user added by hand. One of Naver is refused and not counted.
+    A link is an address the user added by hand. One of Naver is refused, uncounted.
 
     None, and nothing counted, if the item is not a saved one of the user's or a post
     of their feeds, or has no address.
     """
     with write(con):
         row = con.execute(
-            "SELECT url, is_link FROM items WHERE id = ? AND url <> '' AND (owner_id = ? "
+            "SELECT url, is_link FROM items "
+            "WHERE id = ? AND url <> '' AND (owner_id = ? "
             "OR EXISTS (SELECT 1 FROM subscriptions "
             "WHERE subscriptions.feed_id = items.feed_id "
             "AND subscriptions.user_id = ?))",
