@@ -39,14 +39,16 @@ def delete_key(con: sqlite3.Connection, user_id: int) -> None:
 
 def use_key(con: sqlite3.Connection, key_hash: str, now: int) -> KeyOwner | None:
     """Whose key this is, noting the use. None for an unknown or revoked one."""
-    rows = con.execute(
-        "UPDATE save_keys SET last_used_at = ? WHERE key_hash = ? RETURNING user_id",
-        (now, key_hash),
-    ).fetchall()
-    if not rows:
-        return None
-    user_id: int = rows[0][0]
-    (locale,) = con.execute(
-        "SELECT locale FROM users WHERE id = ?", (user_id,)
+    # Read first: a wrong key must not take the write lock.
+    row = con.execute(
+        "SELECT users.id, users.locale FROM save_keys "
+        "JOIN users ON users.id = save_keys.user_id WHERE save_keys.key_hash = ?",
+        (key_hash,),
     ).fetchone()
-    return KeyOwner(user_id, locale)
+    if row is None:
+        return None
+    used = con.execute(
+        "UPDATE save_keys SET last_used_at = ? WHERE key_hash = ?", (now, key_hash)
+    )
+    # Revoked in between.
+    return KeyOwner(*row) if used.rowcount == 1 else None

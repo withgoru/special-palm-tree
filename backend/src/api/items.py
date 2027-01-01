@@ -31,6 +31,7 @@ from adapters.saved_store import (
     adopt,
     delete_saved,
     reserve,
+    reserve_silently,
     save_post,
     unsave_post,
 )
@@ -141,10 +142,12 @@ async def store_link(
     url: str,
     *,
     notify: bool,
-    reserve: Callable[[Connection, int, str, int], None] = reserve,
+    silent: bool = False,
 ) -> dict[str, Any]:
     """Store an address. No page is fetched: the job reads it. It is never logged.
 
+    silent: for a caller that must not learn what is saved (api/shortcut.py). The
+    limits are then checked and counted before anything is looked up.
     Raises Refused for the caller to answer.
     """
     parse = partial(parse_url, service_domain=ctx.settings.service_domain)
@@ -153,14 +156,19 @@ async def store_link(
     except FeedError as error:
         raise ApiError(400, error.code) from None
     now = ctx.now()
+    if silent:
+        await run_in_threadpool(
+            _with_db, ctx, lambda con: reserve_silently(con, user_id, now)
+        )
     # A bookmarked post becomes a link: nothing is fetched or counted.
     if bookmark := await run_in_threadpool(
         _with_db, ctx, lambda con: adopt(con, user_id, address, now)
     ):
         return _link(*bookmark)
-    await run_in_threadpool(
-        _with_db, ctx, lambda con: reserve(con, user_id, address, now)
-    )
+    if not silent:
+        await run_in_threadpool(
+            _with_db, ctx, lambda con: reserve(con, user_id, address, now)
+        )
     # A name that leads to a private address is refused while the user can be told.
     if await names_private_address(parse(address, None), ctx.resolve):
         raise ApiError(400, "blocked_url")

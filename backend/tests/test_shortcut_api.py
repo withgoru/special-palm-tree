@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from test_feeds_api import ORIGIN, World, code_of
 
 from adapters.config import load_settings
-from adapters.db import connect, migrate
+from adapters.db import connect, migrate, write
+from api import items
 from core.auth import token_hash
 from core.saved import shared_address
 
@@ -209,6 +210,128 @@ def test_a_full_list_refuses_saved_and_new_alike(world: World) -> None:
 
     for url in (PAGE, PAGE + "/new"):
         assert code_of(share(phone(world), key, url)) == (409, "save_limit")
+
+
+def bookmark(world: World, client: TestClient) -> str:
+    """A post of a feed that the user bookmarked. Returns its address."""
+    url = "https://blog.example/bookmarked"
+    world.sql("INSERT INTO feeds (id, url) VALUES (1, 'https://blog.example/rss')")
+    world.sql("INSERT INTO subscriptions (user_id, feed_id) VALUES (1, 1)")
+    world.sql(
+        "INSERT INTO items (id, feed_id, dedupe_key, url, title) "
+        "VALUES (1000, 1, 'p', ?, 't')",
+        url,
+    )
+    assert client.post("/api/items/1000/save").status_code == 200
+    return url
+
+
+def links(world: World) -> list[tuple[object, ...]]:
+    return world.sql("SELECT id FROM items WHERE is_link = 1")
+
+
+def test_a_bookmarked_address_becomes_a_link_and_is_counted(world: World) -> None:
+    client = world.client()
+    key = new_key(client)
+    url = bookmark(world, client)
+
+    response = share(phone(world), key, url)
+
+    assert response.json() == {"status": "ok", "message": "Saved"}
+    assert len(links(world)) == 1
+    assert world.sql("SELECT count(*) FROM rate_events") == [(1,)]
+
+
+def test_the_hourly_limit_refuses_a_bookmarked_address_too(world: World) -> None:
+    client = world.client()
+    key = new_key(client)
+    url = bookmark(world, client)
+    shortcut = phone(world)
+    for number in range(30):
+        assert share(shortcut, key, f"{PAGE}/{number}").status_code == 200
+    before = links(world)
+
+    response = share(shortcut, key, url)
+
+    assert code_of(response) == (429, "rate_limited")
+    assert links(world) == before
+    # The screen is as before: taking over a bookmark is not counted.
+    assert client.post("/api/items", json={"url": url}).status_code == 201
+
+
+def test_a_full_list_refuses_a_bookmarked_address_too(world: World) -> None:
+    client = world.client()
+    key = new_key(client)
+    url = bookmark(world, client)
+    world.sql(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 499)"
+        " INSERT INTO items (owner_id, dedupe_key) SELECT 1, i FROM n"
+    )
+
+    response = share(phone(world), key, url)
+
+    assert code_of(response) == (409, "save_limit")
+    assert links(world) == []
+    assert client.post("/api/items", json={"url": url}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        b"not json",
+        b'{"url": null}',
+        b'{"url": 1}',
+        b'["https://blog.example/post"]',
+        b"{}",
+        b"[" * 20_000,
+        b"\xff",
+    ],
+)
+def test_a_malformed_body_has_a_message(world: World, body: bytes) -> None:
+    key = new_key(world.client())
+
+    response = phone(world).post(
+        "/api/shortcut",
+        content=body,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+    )
+
+    assert code_of(response) == (400, "invalid_request")
+    assert response.json()["message"] == "No address found"
+    assert urls(world) == []
+
+
+def test_an_unexpected_failure_has_a_message(
+    world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = new_key(world.client())
+
+    def broken(*_: object) -> int:
+        raise RuntimeError(PAGE)
+
+    monkeypatch.setattr(items, "add_url", broken)
+
+    response = share(phone(world), key)
+
+    assert code_of(response) == (500, "failed")
+    assert response.json()["message"]
+    assert "reason=RuntimeError" in caplog.text
+    assert PAGE not in "".join(
+        r.getMessage() for r in caplog.records if r.name == "api.shortcut"
+    )
+
+
+def test_a_wrong_key_does_not_take_the_write_lock(world: World) -> None:
+    new_key(world.client())
+    client = phone(world)
+    with closing(connect(world.settings.database_path)) as other, write(other):
+        response = share(client, "a" * 43)
+
+    assert code_of(response) == (401, "unauthorized")
 
 
 @pytest.mark.parametrize(

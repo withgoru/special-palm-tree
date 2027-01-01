@@ -109,13 +109,12 @@ def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> No
         _count_save(con, user_id, now)
 
 
-def reserve_silently(
-    con: sqlite3.Connection, user_id: int, address: str, now: int
-) -> None:
+def reserve_silently(con: sqlite3.Connection, user_id: int, now: int) -> None:
     """reserve() for a caller that must not learn what is saved (issue #96).
 
-    Every attempt is counted, and the limits refuse saved and new addresses alike.
-    add_url() still refuses a saved one.
+    Called before the address is looked up: every attempt is counted, and the limits
+    refuse saved, bookmarked and new addresses alike. add_url() still refuses a saved
+    one.
     """
     with write(con):
         _check_limit(con, user_id)
