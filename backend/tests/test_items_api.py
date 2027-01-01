@@ -262,3 +262,41 @@ def test_each_feed_is_read_through_the_time_index(world: World) -> None:
     assert "items_feed_time (feed_id=? AND <expr><?)" in details, details
     assert "SCAN" not in details, details
     assert "items_saved_time (owner_id=? AND <expr><?)" in saved_plan, saved_plan
+
+
+def test_the_link_list_holds_own_links_only(world: World) -> None:
+    client = world.client()
+    mine = feed(world, 1)
+    post = item(world, mine, "post")
+    insert = (
+        "INSERT INTO items (owner_id, dedupe_key, title, created_at, is_link) "
+        "VALUES (?, ?, ?, 100, ?) RETURNING id"
+    )
+    ((link,),) = world.sql(insert, 1, "a", "link", 1)
+    ((bookmark,),) = world.sql(insert, 1, "b", "bookmark", 0)
+    world.client(2)
+    world.sql(insert, 2, "c", "theirs", 1)
+
+    body = get(client, filter="links")
+
+    assert ids(body) == [link]
+    assert body["unread"] == 1
+    # Until the screens are apart, a link still shows where it did.
+    assert set(ids(get(client))) == {post, link, bookmark}
+
+    assert read_all(client, 100, filter="links").status_code == 200
+
+    assert get(client, filter="links")["unread"] == 0
+    assert set(ids(get(client, filter="unread"))) == {post, bookmark}
+
+
+def test_a_saved_address_is_a_link_and_a_saved_post_is_not(world: World) -> None:
+    client = world.client()
+    post = item(world, feed(world, 1), "post")
+
+    assert client.post("/api/items", json={"url": "https://e.example/a"}).is_success
+    assert client.post(f"/api/items/{post}/save").is_success
+
+    assert [entry["url"] for entry in get(client, filter="links")["items"]] == [
+        "https://e.example/a"
+    ]

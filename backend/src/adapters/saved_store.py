@@ -95,8 +95,8 @@ def add_url(
     with write(con):
         _check_new(con, user_id, key)
         ((item_id,),) = con.execute(
-            "INSERT INTO items (owner_id, dedupe_key, url, title, created_at) "
-            "VALUES (?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO items (owner_id, dedupe_key, url, title, created_at, is_link) "
+            "VALUES (?, ?, ?, ?, ?, 1) RETURNING id",
             (user_id, key, address, title, now),
         ).fetchall()
         if notify:

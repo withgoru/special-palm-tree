@@ -77,7 +77,7 @@ docs/
 | `sessions` | `token_hash`(unique), `user_id`, `expires_at`, `created_at` |
 | `feeds` | `id`, `url`(unique), `title`, `status`(`pending`/`ok`/`error`/`stopped`), `etag`, `last_modified`, `initialized_at`, `next_fetch_at`, `fail_count`, `last_error`, `last_success_at`, `resumed_at` |
 | `subscriptions` | `user_id`, `feed_id`, `first_sent_at`, `created_at`. `(user_id, feed_id)` unique, `notify`(기본 1) |
-| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id` |
+| `items` | `id`, `feed_id`(저장 URL은 null), `owner_id`(저장 URL만), `dedupe_key`, `url`, `title`, `summary`, `published_at`, `created_at`, `source_item_id`, `is_link`(직접 넣은 주소) |
 | `item_states` | `user_id`, `item_id`, `read_at`. `(user_id, item_id)` unique |
 | `deliveries` | `user_id`, `item_id`, `status`(`pending`/`sent`/`failed`), `attempts`, `next_attempt_at`, `sent_at`. `(user_id, item_id)` unique |
 
@@ -241,9 +241,9 @@ docs/
 | `PATCH /api/feeds/{id}` | 내 구독의 `notify` 바꾸기 (`{"notify": true\|false}`, 구독 객체를 돌려줌, 남의 것은 `404`) |
 | `POST /api/feeds/{id}/resume` | 멈춘(`stopped`) 피드 다시 켜기 (구독자만) |
 | `POST /api/items/{id}/page` | 내 저장 항목·구독 글의 페이지를 저장 없이 중계 (4절 "Reader") |
-| `GET /api/items?filter=unread\|all\|saved&feed_id=&cursor=` | 통합 목록. `feed_id`는 내가 구독한 피드만(아니면 404) |
+| `GET /api/items?filter=unread\|all\|saved\|links&feed_id=&cursor=` | 통합 목록. `links`는 직접 넣은 주소만이고 `feed_id`를 무시한다(issue #91). `feed_id`는 내가 구독한 피드만(아니면 404) |
 | `POST /api/items/{id}/save`, `DELETE /api/items/{id}/save` | 내가 구독한 피드의 글을 저장, 저장 취소 |
-| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
+| `POST /api/items/read-all` | `filter`(`unread`/`all`/`saved`/`links`), 선택 `feed_id`(내 구독만), `before`(첫 페이지 응답의 서버 시각, 미래 값은 현재로 제한. 내용이 빈 행은 제외, `saved`에서는 `feed_id` 무시)를 받아, 내 구독·저장 글 중 `before`까지 들어온 것을 `item_states`에 읽음으로 기록. 한 문장의 `INSERT ... SELECT` upsert로 처리한다 |
 | `GET /health` | 로그인 없음. 마지막 수집 cron 성공이 1시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐. SPA fallback이 아니라 API가 처리하며, 감시는 본문 `ok`까지 확인 |
 | `GET /api/config` | 로그인 없음. `{"gtm_id"}`(설정 `GTM_ID`가 `^GTM-[A-Z0-9]+$`일 때만 그 값, 아니면 `null`). 공개 값만 돌려준다 |
 | `GET /api/health/backup` | 로그인 없음. 마지막 백업 업로드 성공이 36시간 이내면 `200`, 아니면 `503`. 본문은 `ok`/`stale`뿐 |
