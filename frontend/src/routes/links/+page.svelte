@@ -62,6 +62,9 @@
 	let reading = 0;
 	// Changes with every new list, so that a late answer for an older one is dropped.
 	let generation = 0;
+	// Changes only when the screen is cleared for another account: what is done for one account
+	// applies to whatever list is on screen by the time it is answered.
+	let epoch = 0;
 	const changing: number[] = [];
 	let focusNext = false;
 	let address = $state('');
@@ -118,6 +121,7 @@
 
 	/** Signed out or another account, in another tab: nothing of the one before stays. */
 	function clear() {
+		epoch++;
 		generation++;
 		list = undefined;
 		failed = loadingMore = moreFailed = markingAll = false;
@@ -376,10 +380,10 @@
 		removing.push(item.id);
 		delete rowErrors[item.id];
 		say('');
-		const seen = generation;
+		const seen = epoch;
 		const result = await deleteSaved(fetch, item.id);
 		removing.splice(removing.indexOf(item.id), 1);
-		if (seen !== generation) return;
+		if (seen !== epoch) return;
 		// not_found: it is already gone.
 		if (!result.ok && result.error !== 'not_found') {
 			if (!signedOut(result.error)) rowErrors[item.id] = result.error;
@@ -417,15 +421,15 @@
 		markingAll = true;
 		markFailed = undefined;
 		say('');
-		const seen = generation;
+		const seen = epoch;
 		const result = await markAllRead(fetch, 'links', undefined, list.time);
+		// Another account's screen by now: nothing to say about it.
+		if (seen !== epoch) return;
 		markingAll = false;
 		if (!result.ok) {
-			if (!signedOut(result.error) && seen === generation) markFailed = result.error;
+			if (!signedOut(result.error)) markFailed = result.error;
 			return;
 		}
-		// Another account's screen by now: nothing to say about it.
-		if (seen !== generation) return;
 		say(m.marked_all());
 		await load();
 		// The button that had the focus is gone once nothing is unread.

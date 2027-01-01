@@ -70,6 +70,9 @@
 	let reading = 0;
 	// Changes with every new list, so that a late answer for an older one is dropped.
 	let generation = 0;
+	// Changes only when the screen is cleared for another account: what is done for one account
+	// applies to whatever list is on screen by the time it is answered.
+	let epoch = 0;
 
 	const keeper = new Keeper(() => account, 'addresses');
 
@@ -116,6 +119,7 @@
 
 	/** Signed out or another account, in another tab: nothing of the one before stays. */
 	function clear() {
+		epoch++;
 		drop();
 		address = notice = '';
 		problem = undefined;
@@ -304,10 +308,10 @@
 		removing.push(item.id);
 		delete rowErrors[item.id];
 		say('');
-		const seen = generation;
+		const seen = epoch;
 		const result = await deleteSaved(fetch, item.id);
 		removing.splice(removing.indexOf(item.id), 1);
-		if (seen !== generation) return;
+		if (seen !== epoch) return;
 		// not_found: it is already gone.
 		if (!result.ok && result.error !== 'not_found') {
 			if (!signedOut(result.error)) rowErrors[item.id] = true;
