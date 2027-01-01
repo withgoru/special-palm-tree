@@ -112,6 +112,10 @@ def seed(world: World, a: int, b: int) -> None:
                 "VALUES (?, ?, ?, 0)",
                 (user, item, status),
             )
+        con.executemany(
+            "INSERT INTO reminders (item_id, on_date) VALUES (?, '2030-01-01')",
+            [(20,), (21,)],
+        )
         for user in (a, b):
             con.execute(
                 "INSERT INTO save_keys (user_id, key_hash, created_at) "
@@ -147,6 +151,7 @@ TABLES = (
     "items",
     "item_states",
     "deliveries",
+    "reminders",
     "login_codes",
     "app_state",
     "deleted_accounts",
@@ -193,6 +198,7 @@ def test_deletes_exactly_the_users_data(world: World) -> None:
         "items": lambda row: row["id"] in (10, 20, 22),
         "item_states": lambda row: row["user_id"] == a,
         "deliveries": lambda row: row["user_id"] == a,
+        "reminders": lambda row: row["item_id"] == 20,
     }
     expected = {
         table: [row for row in rows if (table not in gone or not gone[table](row))]

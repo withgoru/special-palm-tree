@@ -9,6 +9,7 @@
 	import AddingRows from '#lib/components/AddingRows.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
+	import LinkEditor from '#lib/components/LinkEditor.svelte';
 	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -28,6 +29,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { pollPending } from '#lib/pending.js';
 	import { Keeper } from '#lib/reader/keeper.svelte.js';
+	import { remindWithout, saveNote } from '#lib/reminder.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
 
 	const tabs = [
@@ -67,8 +69,16 @@
 	let confirmingDelete = $state(false);
 	let afterDialog: HTMLElement | null = null;
 	const removing: number[] = [];
+	// The link whose memo and date are open.
+	let editing = $state<number>();
 
 	const keeper = new Keeper(() => data?.account);
+
+	// A date is set and nothing can be sent.
+	const unsendable = $derived(
+		list?.remind?.connected === false &&
+			(list.remind.waiting || list.items.some((item) => item.remind_status === 'waiting'))
+	);
 
 	const title = $derived(list ? m.links_unread_title({ count: list.unread ?? 0 }) : m.nav_links());
 
@@ -89,6 +99,7 @@
 			failed = false;
 			rowErrors = {};
 			markFailed = undefined;
+			editing = undefined;
 		}
 		loadingMore = false;
 		moreFailed = false;
@@ -215,6 +226,37 @@
 		else if (result === 'not_found') void load(true);
 	}
 
+	function toggleEdit(item: Item) {
+		if (editing === item.id) closeEditor(item.id);
+		else editing = item.id;
+	}
+
+	function closeEditor(id: number) {
+		editing = undefined;
+		document.getElementById(`edit-${id}`)?.focus();
+	}
+
+	async function store(item: Item, memo: string, remindOn: string | null) {
+		const seen = generation;
+		say('');
+		const result = await saveNote(fetch, item.id, memo, remindOn);
+		if (!result.ok) {
+			if (signedOut(result.error)) return '';
+			// not_found: it was deleted elsewhere.
+			if (result.error !== 'not_found') return result.error;
+			void load();
+			return;
+		}
+		const { remind, read, ...note } = result.data;
+		if (seen !== generation || !list) return;
+		// A new date turns a read link unread.
+		if (item.read && !read && list.unread != null) list.unread += 1;
+		Object.assign(item, note, { read });
+		list.remind = remind;
+		say(m.remind_saved());
+		if (editing === item.id) closeEditor(item.id);
+	}
+
 	function choose(value: string) {
 		if (value === tab) return;
 		tab = value as typeof tab;
@@ -339,6 +381,11 @@
 		if (!gone.read && list.unread != null) list.unread = Math.max(0, list.unread - 1);
 		// More may be left than was read.
 		if (!list.items.length) await load(true);
+		else {
+			const seen = generation;
+			const remind = await remindWithout(gone, list.remind, () => listItems(fetch, 'links'));
+			if (seen === generation && list) list.remind = remind;
+		}
 		await tick();
 		const active = document.activeElement;
 		if (active && active !== document.body) return;
@@ -403,6 +450,16 @@
 
 <p class={['text-muted-foreground text-sm', unseen && 'sr-only']} role="status">{notice}</p>
 
+{#if unsendable}
+	<p class="text-warning mt-2 text-sm">{m.remind_unconnected()}</p>
+	<a
+		href={resolve('/settings')}
+		class="text-primary flex min-h-11 w-fit items-center text-sm underline"
+	>
+		{m.remind_connect()}
+	</a>
+{/if}
+
 {#snippet content()}
 	<AddingRows rows={adder.rows} onretry={retry} onedit={edit} ondismiss={dismiss} />
 	{#if failed}
@@ -442,7 +499,21 @@
 					ondelete={(opener) => askDelete(item, opener)}
 					reader={keeper.state(item)}
 					onkeep={() => keepLink(item)}
+					zone={list.remind?.time_zone}
+					onedit={list.remind ? () => toggleEdit(item) : undefined}
+					editor={editing === item.id ? editor : undefined}
 				/>
+				{#snippet editor()}
+					{#if list?.remind}
+						<LinkEditor
+							{item}
+							{now}
+							remind={list.remind}
+							onsave={(memo, remindOn) => store(item, memo, remindOn)}
+							oncancel={() => closeEditor(item.id)}
+						/>
+					{/if}
+				{/snippet}
 			{/each}
 		</ul>
 		<div aria-live="polite">

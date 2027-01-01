@@ -30,6 +30,9 @@ class Item:
     direct: bool = False  # that item is not a copy of a post
     link: bool = False  # that item is a link: an address added by hand
     pending: bool = False  # a link whose page is still to be read
+    memo: str = ""  # of a link
+    remind_on: str | None = None  # YYYY-MM-DD, of a link
+    remind_status: str | None = None  # waiting, sent, missed or read
 
 
 # "links" holds the addresses the user added by hand, and nothing else holds them:
@@ -121,8 +124,10 @@ def _saved(
         "SELECT items.id, items.url, items.title, "  # noqa: S608
         f"substr(items.summary, 1, ?), {_TIME} AS time, {_READ}, "
         "items.source_item_id IS NULL, items.is_link, "
-        "items.pending_notify IS NOT NULL "
-        f"FROM items WHERE {' AND '.join(conditions)} "
+        "items.pending_notify IS NOT NULL, items.memo, reminders.on_date, "
+        "reminders.status "
+        "FROM items LEFT JOIN reminders ON reminders.item_id = items.id "
+        f"WHERE {' AND '.join(conditions)} "
         f"ORDER BY {_TIME} DESC, items.id DESC LIMIT ?",
         (SUMMARY_CHARS, user_id, *values, limit),
     ).fetchall()
@@ -140,6 +145,9 @@ def _saved(
             direct=bool(row[6]),
             link=bool(row[7]),
             pending=bool(row[8]),
+            memo=row[9],
+            remind_on=row[10],
+            remind_status=row[11],
         )
         for row in rows
     ]

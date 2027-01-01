@@ -10,6 +10,7 @@
 	import { takeFocus } from '#lib/focus.js';
 	import SaveKeySetting from '#lib/components/SaveKeySetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
+	import ReminderSetting from '#lib/components/ReminderSetting.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -324,6 +325,8 @@
 		{/if}
 	{/if}
 </section>
+
+<ReminderSetting {signedOut} />
 
 <SaveKeySetting />
 

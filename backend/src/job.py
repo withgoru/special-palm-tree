@@ -12,6 +12,7 @@ from adapters.config import Settings, load_settings
 from adapters.delivery import deliver_due
 from adapters.http import fetch_page
 from adapters.links import read_pending
+from adapters.reminders import send_reminders
 from adapters.retention import clean_up
 from adapters.services import Deliver, post_message
 from core.fetch import ConditionalFetch, LinkFetch
@@ -43,6 +44,13 @@ async def work(
         log.error("link status=error error=%s", type(error).__name__)
         links = " link_error=failed"
     try:
+        reminded = await send_reminders(
+            settings.database_path, settings.webhook_key, send, now, started
+        )
+    except Exception as error:
+        log.error("reminder status=error error=%s", type(error).__name__)
+        reminded = " reminder_error=failed"
+    try:
         delivered = await deliver_due(
             settings.database_path, settings.webhook_key, send, now
         )
@@ -55,7 +63,7 @@ async def work(
     except Exception as error:
         log.error("cleanup status=error error=%s", type(error).__name__)
         cleaned = " cleanup_error=failed"
-    return collected + links + delivered + cleaned
+    return collected + links + reminded + delivered + cleaned
 
 
 def run(settings: Settings) -> str:

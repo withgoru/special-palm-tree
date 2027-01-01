@@ -7,6 +7,7 @@ from typing import Any, cast
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from core.auth import DAY, Locale
+from core.reminder import MAX_MEMO
 
 # Items in one message, one embed each.
 BATCH = 5
@@ -17,6 +18,9 @@ MAX_ATTEMPTS = 5
 ALONE_AFTER = 2
 MAX_TITLE = 200
 MAX_SUMMARY = 300
+# What is left of the description in a reminder with a memo, so that BATCH embeds
+# stay below the limit of a message.
+_SUMMARY_BY_MEMO = 150
 # Discord's own limits. A message holds at most 6000 characters in all embeds, and
 # BATCH embeds of the largest size stay below it.
 _EMBED_TITLE = 256
@@ -36,6 +40,8 @@ class Post:
     summary: str
     source: str  # the name of the feed; empty for a saved URL
     saved: bool = False  # a saved URL: labelled as one
+    reminder: bool = False  # sent again on the date the user chose
+    memo: str = ""  # of a reminder
 
 
 def _clip(text: str, limit: int) -> str:
@@ -81,12 +87,15 @@ def _embed(post: Post, locale: Locale) -> dict[str, Any]:
     }
     if link := _link(post.url):
         embed["url"] = link
-    if post.summary.strip():
-        embed["description"] = _markdown(
-            post.summary.strip(), MAX_SUMMARY, 2 * MAX_SUMMARY
-        )
+    memo = _markdown(post.memo.strip(), MAX_MEMO, 2 * MAX_MEMO)
+    length = _SUMMARY_BY_MEMO if memo else MAX_SUMMARY
+    summary = _markdown(post.summary.strip(), length, 2 * length)
+    if description := "\n\n".join(part for part in (memo, summary) if part):
+        embed["description"] = description
     source = post.source.strip()
-    if post.saved:
+    if post.reminder:
+        source = "알림" if locale == "ko" else "Reminder"
+    elif post.saved:
         source = "저장" if locale == "ko" else "Saved"
     if source:
         embed["footer"] = {"text": _clip(source, _FOOTER)}

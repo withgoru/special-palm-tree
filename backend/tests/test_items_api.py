@@ -93,6 +93,9 @@ def test_lists_newest_first_without_empty_rows(world: World) -> None:
         "direct": False,
         "link": False,
         "pending": False,
+        "memo": "",
+        "remind_on": None,
+        "remind_status": None,
     }
     assert body["items"][0]["source"] == "Named"
     assert (body["next_cursor"], body["time"], body["unread"]) == (None, world.time, 3)
