@@ -153,3 +153,18 @@ export function byDay(items: Item[], now: number) {
 	}
 	return groups;
 }
+
+/**
+ * The list on screen with what arrived since it was read, taken from its first page read again.
+ * Its time, up to which "read all" marks, moves only together with those rows.
+ */
+export function catchUp(list: ItemPage, fresh: ItemPage): ItemPage {
+	const shown = new Set(list.items.map((item) => item.id));
+	// None in common and more to come: rows between the two may be missing.
+	if (fresh.next_cursor && !fresh.items.some((item) => shown.has(item.id))) return fresh;
+	const added = fresh.items.filter((item) => !shown.has(item.id));
+	const items = [...added, ...list.items].sort((a, b) => b.time - a.time || b.id - a.id);
+	// An answer that is older than one already taken adds nothing.
+	if (fresh.time < list.time) return { ...list, items };
+	return { ...list, items, time: fresh.time, unread: fresh.unread };
+}

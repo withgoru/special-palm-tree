@@ -15,6 +15,7 @@
 	import { problemText } from '#lib/feeds.js';
 	import { takeFocus } from '#lib/focus.js';
 	import {
+		catchUp,
 		deleteSaved,
 		domainOf,
 		type Item,
@@ -250,23 +251,19 @@
 		input?.focus();
 	}
 
-	/** Where a stored link goes in the list on screen. False: only the server can tell. */
-	function place(item: Item) {
-		if (!list || reading) return false;
-		const others = list.items.filter((each) => each.id !== item.id);
-		let index = others.findIndex(
-			(each) => each.time < item.time || (each.time === item.time && each.id < item.id)
-		);
-		if (index < 0) {
-			if (list.next_cursor) return false;
-			index = others.length;
+	/** Brings a stored link, and whatever else arrived meanwhile, into the list on screen. */
+	async function show() {
+		// A first reading on its way may have been asked for before the link was stored.
+		if (!list || reading) return load(true);
+		const seen = generation;
+		const result = await read();
+		if (seen !== generation || !list) return;
+		if (!result.ok) {
+			signedOut(result.error);
+			return;
 		}
-		if (others.length === list.items.length && list.unread != null) list.unread++;
-		others.splice(index, 0, item);
-		list.items = others;
-		// "Read all" covers what is on screen.
-		list.time = Math.max(list.time, item.time);
-		return true;
+		now = Date.now();
+		list = catchUp(list, result.data);
 	}
 
 	async function answered(result: Saved, row: Adding) {
@@ -281,7 +278,7 @@
 		track('url_save');
 		say(m.link_added());
 		const focused = document.getElementById(`adding-${row.key}`)?.contains(document.activeElement);
-		if (!place(result.data)) await load(true);
+		await show();
 		if (focused) {
 			await tick();
 			document.getElementById(`item-${result.data.id}`)?.focus();

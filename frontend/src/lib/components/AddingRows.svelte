@@ -19,7 +19,7 @@
 	} = $props();
 
 	// The same address would fail the same way.
-	const FINAL = ['blocked_url', 'invalid_request', 'already_saved', 'save_limit'];
+	const FINAL = ['blocked_url', 'invalid_request', 'already_saved'];
 	const button = 'text-primary min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline';
 </script>
 

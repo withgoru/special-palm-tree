@@ -98,11 +98,14 @@
 			class="bg-background wide:static wide:order-none sticky bottom-0 z-10 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
 		>
 			<ul
-				class="wide:justify-start wide:gap-4 wide:px-3 mx-auto flex w-full max-w-[45rem] flex-wrap"
+				class="wide:justify-start wide:gap-4 wide:px-3 @container relative mx-auto flex w-full max-w-[45rem] flex-wrap"
 			>
 				{#if __BUILD_LABEL__}
 					<!-- For telling which version is on screen. -->
-					<li class="text-muted-foreground wide:pl-0 flex items-center pl-2 text-xs">
+					<!-- With large text it sits in the corner, so that it adds no row to the menu. -->
+					<li
+						class="text-muted-foreground wide:pl-0 flex items-center pl-2 text-xs @max-[15rem]:absolute @max-[15rem]:top-0 @max-[15rem]:left-0 @max-[15rem]:leading-none"
+					>
 						{__BUILD_LABEL__}
 					</li>
 				{/if}
