@@ -75,7 +75,8 @@ export class Keeper {
 		const result = await keep(fetch, account, {
 			id: item.id,
 			url: item.url,
-			title: item.title,
+			// An address standing in for a title: the page's own is better.
+			title: item.title === item.url ? '' : item.title,
 			source
 		});
 		this.#keeping = undefined;

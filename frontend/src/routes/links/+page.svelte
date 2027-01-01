@@ -25,6 +25,7 @@
 		setRead
 	} from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { pollPending } from '#lib/pending.js';
 	import { Keeper } from '#lib/reader/keeper.svelte.js';
 	import DoubleCheck from '~icons/iconoir/double-check';
 
@@ -106,6 +107,36 @@
 		const clock = setInterval(() => (now = Date.now()), 60_000);
 		return () => clearInterval(clock);
 	});
+
+	// The links on screen whose pages the server has yet to read.
+	const waiting = $derived(
+		list?.items
+			.filter((item) => item.pending)
+			.map((item) => item.id)
+			.join()
+	);
+	$effect(() => {
+		if (waiting) return pollPending(refresh);
+	});
+
+	/** Fills in what was read meanwhile. The rows stay where they are. */
+	async function refresh() {
+		const seen = generation;
+		// All links, so that one read meanwhile is found too. The new ones are on its first page.
+		const result = await listItems(fetch, 'links');
+		if (seen !== generation || !list) return;
+		if (!result.ok) {
+			signedOut(result.error);
+			return;
+		}
+		const fresh = new Map(result.data.items.map((item) => [item.id, item]));
+		for (const item of list.items) {
+			const found = fresh.get(item.id);
+			if (!item.pending || !found || found.pending) continue;
+			const { url, title, summary } = found;
+			Object.assign(item, { url, title, summary, pending: false });
+		}
+	}
 
 	// Scrolling to the end reads the next page. After a failure only the button does.
 	$effect(() => {
@@ -250,10 +281,7 @@
 		track('url_save');
 		say(m.link_added());
 		const focused = document.getElementById(`adding-${row.key}`)?.contains(document.activeElement);
-		// A bookmarked post that was read stays read: only "all" shows it.
-		const hidden = result.data.read && tab === 'unread';
-		if (hidden) tab = 'all';
-		if (hidden || !place(result.data)) await load(true);
+		if (!place(result.data)) await load(true);
 		if (focused) {
 			await tick();
 			document.getElementById(`item-${result.data.id}`)?.focus();

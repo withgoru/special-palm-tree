@@ -11,9 +11,10 @@ from adapters.collect import collect_due
 from adapters.config import Settings, load_settings
 from adapters.delivery import deliver_due
 from adapters.http import fetch_page
+from adapters.links import read_pending
 from adapters.retention import clean_up
 from adapters.services import Deliver, post_message
-from core.fetch import ConditionalFetch
+from core.fetch import ConditionalFetch, LinkFetch
 
 
 def _now() -> int:
@@ -27,13 +28,20 @@ async def work(
     settings: Settings,
     fetch: ConditionalFetch,
     send: Deliver,
+    read_page: LinkFetch,
     now: Callable[[], int] = _now,
 ) -> str:
-    """Send first, then collect, so that a failed collection does not stop sends.
+    """Read new links, send, then collect: a failed collection does not stop sends.
 
-    The cleanup comes last, so that what is still to be sent goes out first.
+    A link is read before the sends so that it goes out in the same run. The cleanup
+    comes last, so that what is still to be sent goes out first.
     """
     started = now()
+    try:
+        links = await read_pending(settings.database_path, read_page, now, started)
+    except Exception as error:
+        log.error("link status=error error=%s", type(error).__name__)
+        links = " link_error=failed"
     try:
         delivered = await deliver_due(
             settings.database_path, settings.webhook_key, send, now
@@ -47,7 +55,7 @@ async def work(
     except Exception as error:
         log.error("cleanup status=error error=%s", type(error).__name__)
         cleaned = " cleanup_error=failed"
-    return collected + delivered + cleaned
+    return collected + links + delivered + cleaned
 
 
 def run(settings: Settings) -> str:
@@ -60,7 +68,7 @@ def run(settings: Settings) -> str:
         except BlockingIOError:
             return "job status=skipped reason=already_running"
         fetch = partial(fetch_page, service_domain=settings.service_domain)
-        return asyncio.run(work(settings, fetch, post_message))
+        return asyncio.run(work(settings, fetch, post_message, fetch))
 
 
 if __name__ == "__main__":

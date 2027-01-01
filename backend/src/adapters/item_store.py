@@ -29,6 +29,7 @@ class Item:
     saved_id: int | None = None  # the saved item of this address
     direct: bool = False  # that item is not a copy of a post
     link: bool = False  # that item is a link: an address added by hand
+    pending: bool = False  # a link whose page is still to be read
 
 
 # "links" holds the addresses the user added by hand, and nothing else holds them:
@@ -119,7 +120,8 @@ def _saved(
     rows = con.execute(
         "SELECT items.id, items.url, items.title, "  # noqa: S608
         f"substr(items.summary, 1, ?), {_TIME} AS time, {_READ}, "
-        "items.source_item_id IS NULL, items.is_link "
+        "items.source_item_id IS NULL, items.is_link, "
+        "items.pending_notify IS NOT NULL "
         f"FROM items WHERE {' AND '.join(conditions)} "
         f"ORDER BY {_TIME} DESC, items.id DESC LIMIT ?",
         (SUMMARY_CHARS, user_id, *values, limit),
@@ -137,6 +139,7 @@ def _saved(
             saved_id=row[0],
             direct=bool(row[6]),
             link=bool(row[7]),
+            pending=bool(row[8]),
         )
         for row in rows
     ]

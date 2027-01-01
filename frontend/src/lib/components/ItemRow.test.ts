@@ -15,7 +15,8 @@ const item: Item = {
 	read: false,
 	saved_id: null,
 	direct: false,
-	link: false
+	link: false,
+	pending: false
 };
 
 function row(values: Partial<Item> = {}, props: Partial<ComponentProps<typeof ItemRow>> = {}) {
@@ -84,6 +85,16 @@ describe('ItemRow link', () => {
 		expect(body).not.toContain('max-wide:hidden');
 		expect(body).toContain('aria-label="Keep in Reader: A post"');
 		expect(row(link, { reader: { ...reader, kept: true } })).toContain('aria-label="Read: A post"');
+	});
+
+	it('says that it is being read, and cannot be kept until then', () => {
+		const url = 'https://a.com/p';
+		const body = row({ ...link, url, title: url, summary: '', pending: true }, { reader });
+
+		expect(body).toContain('Getting details');
+		expect(body).toContain('aria-disabled="true"');
+		expect(body).toContain('aria-describedby="pending-1"');
+		expect(row(link, { reader })).not.toContain('Getting details');
 	});
 
 	it.each(['https://naver.com/a', 'https://m.blog.naver.com./someone/1'])(

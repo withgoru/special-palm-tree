@@ -13,8 +13,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { takeFocus } from '#lib/focus.js';
-	import { alreadySaved, domainOf, isNaver, saveProblem, webUrl } from '#lib/items.js';
+	import { alreadySaved, domainOf, isNaver, listItems, saveProblem, webUrl } from '#lib/items.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { pollPending } from '#lib/pending.js';
 	import { keep, keepProblem } from '#lib/reader/keep.js';
 	import { keptArticles, soon, watch } from '#lib/reader/store.js';
 
@@ -39,6 +40,8 @@
 		url: string;
 		/** Empty if only the address is known. */
 		title: string;
+		/** The server has yet to read its page. */
+		pending: boolean;
 	}
 
 	let address = $state('');
@@ -129,11 +132,12 @@
 		let link: Link;
 		if (result.ok) {
 			track('url_save');
-			const { id, url, title } = result.data;
-			link = { id, url, title: title === url ? '' : title };
+			const { id, url, title, pending } = result.data;
+			link = { id, url, title: title === url ? '' : title, pending };
 			say(m.url_saved());
 		} else if (found) {
-			link = { ...found, title: '' };
+			// The answer does not say how far it is: the list does.
+			link = { ...found, title: '', pending: true };
 			say(saveProblem('already_saved'));
 		} else {
 			if (result.error === 'unauthorized') return void goto(resolve('/login'));
@@ -148,10 +152,45 @@
 			{ ...link, title: link.title || before?.title || '' },
 			...links.filter((each) => each !== before)
 		];
+		if (found) void refresh();
 		if (focused) {
 			await tick();
 			document.getElementById(`added-${link.id}`)?.focus();
 		}
+	}
+
+	// The added links whose pages the server has yet to read.
+	const waiting = $derived(
+		links
+			.filter((link) => link.pending)
+			.map((link) => link.id)
+			.join()
+	);
+	$effect(() => {
+		if (waiting) return pollPending(refresh);
+	});
+
+	/** Fills in the titles read meanwhile. */
+	async function refresh() {
+		const asked = account;
+		// One added while the list is read may not be in it.
+		const ids = links.filter((link) => link.pending).map((link) => link.id);
+		const result = await listItems(fetch, 'links');
+		if (asked !== account) return;
+		if (!result.ok) {
+			if (result.error === 'unauthorized') void goto(resolve('/login'));
+			return;
+		}
+		const fresh = new Map(result.data.items.map((item) => [item.id, item]));
+		links = links.map((link) => {
+			if (!ids.includes(link.id)) return link;
+			const found = fresh.get(link.id);
+			// Not among the newest: deleted, or saved long ago.
+			if (!found) return { ...link, pending: false };
+			if (found.pending) return link;
+			const { url, title } = found;
+			return { ...link, url, title: title === url ? '' : title, pending: false };
+		});
 	}
 
 	const adder = new Adder(false, answered);
@@ -188,6 +227,8 @@
 			void goto(`${resolve('/reader')}?item=${encodeURIComponent(id)}`);
 			return;
 		}
+		// Its address would become the title of the kept article.
+		if (link.pending) return;
 		// The server takes one at a time.
 		if (keeping !== undefined) {
 			errors[link.id] = 'reader_busy';
@@ -196,7 +237,8 @@
 		delete errors[link.id];
 		justKept = undefined;
 		keeping = link.id;
-		const result = await keep(fetch, asked, { ...link, source: '' });
+		const { id: itemId, url, title } = link;
+		const result = await keep(fetch, asked, { id: itemId, url, title, source: '' });
 		keeping = undefined;
 		if (asked !== account) return;
 		if (!result.ok) {
@@ -257,6 +299,11 @@
 						<bdi>{link.url}</bdi>
 					</p>
 				{/if}
+				{#if link.pending}
+					<p id="added-pending-{link.id}" class="text-muted-foreground text-sm">
+						{m.link_pending()}
+					</p>
+				{/if}
 				<div class="flex flex-wrap items-center gap-x-3">
 					<span class="text-muted-foreground text-sm">{m.nav_links()}</span>
 					<!-- A Naver link is not fetched, so it cannot be kept. -->
@@ -270,7 +317,8 @@
 								: done
 									? m.reader_kept_of({ title })
 									: m.reader_keep_of({ title })}
-							aria-disabled={keeping === link.id || (offline && !done)}
+							aria-disabled={keeping === link.id || ((offline || link.pending) && !done)}
+							aria-describedby={link.pending ? `added-pending-${link.id}` : undefined}
 							onclick={() => keeping !== link.id && keepLink(link)}
 						>
 							{keeping === link.id ? m.reader_keeping() : done ? m.reader_kept() : m.reader_keep()}

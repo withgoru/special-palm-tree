@@ -11,6 +11,7 @@ from fastapi import Depends, Request
 from adapters.auth_store import User, session_user
 from adapters.config import Settings
 from adapters.db import connect
+from adapters.http import Resolve
 from adapters.services import Post
 from core.auth import token_hash
 from core.fetch import LinkFetch
@@ -36,9 +37,8 @@ class Context:
     post: Post
     now: Callable[[], int]
     fetch: LinkFetch
-    # Users whose page is being fetched for a save: one at a time each.
-    saving: set[int] = field(default_factory=set[int])
-    # Users whose page is being fetched for the reader: also one at a time each.
+    resolve: Resolve
+    # Users whose page is being fetched for the reader: one at a time each.
     reading: set[int] = field(default_factory=set[int])
 
 

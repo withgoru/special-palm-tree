@@ -24,6 +24,8 @@ export interface Item {
 	direct: boolean;
 	/** That item is a link: an address added by hand. Links are listed apart. */
 	link: boolean;
+	/** A link whose page the server has yet to read: its title is its address meanwhile. */
+	pending: boolean;
 }
 
 export interface ItemPage {
@@ -107,8 +109,7 @@ const problems: Record<string, () => string> = {
 	blocked_url: m.save_error_address,
 	already_saved: m.save_error_already,
 	save_limit: m.save_error_limit,
-	rate_limited: m.save_error_rate,
-	save_busy: m.save_error_busy
+	rate_limited: m.save_error_rate
 };
 
 /** The text for an error code of saving. Codes themselves are never shown. */

@@ -18,7 +18,7 @@ const answered = async (result: Saved) => (result.ok ? undefined : result.error)
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Adder', () => {
-	it('lists at once, sends one at a time and keeps what failed', async () => {
+	it('lists and sends at once, and keeps what failed', async () => {
 		stub();
 		const adder = new Adder(true, answered);
 
@@ -27,34 +27,30 @@ describe('Adder', () => {
 		expect(adder.add('https://a.example')).toBe(false);
 
 		expect(adder.rows.map((row) => row.url)).toEqual(['https://b.example', 'https://a.example']);
-		await settle();
-		expect(asked()).toEqual(['https://a.example']);
-
-		sent[0].reply(answer(429, { error: 'save_busy' }));
-		await settle();
 		expect(asked()).toEqual(['https://a.example', 'https://b.example']);
+
+		sent[0].reply(answer(429, { error: 'rate_limited' }));
 		sent[1].reply(answer(201, { id: 2 }));
 		await settle();
 
-		expect(adder.rows).toMatchObject([{ url: 'https://a.example', error: 'save_busy' }]);
+		expect(adder.rows).toMatchObject([{ url: 'https://a.example', error: 'rate_limited' }]);
 		adder.retry(adder.rows[0].key);
-		await settle();
 		sent[2].reply(answer(201, { id: 1 }));
 		await settle();
 		expect(adder.rows).toEqual([]);
 	});
 
-	it('does not send what was put away before its turn', async () => {
+	it('drops the answer for a row that was put away', async () => {
 		stub();
-		const adder = new Adder(false, answered);
+		const done = vi.fn(answered);
+		const adder = new Adder(false, done);
 		adder.add('https://a.example');
-		adder.add('https://b.example');
-		await settle();
 
 		adder.clear();
 		sent[0].reply(answer(201, { id: 1 }));
 		await settle();
 
-		expect(asked()).toEqual(['https://a.example']);
+		expect(done).not.toHaveBeenCalled();
+		expect(adder.rows).toEqual([]);
 	});
 });

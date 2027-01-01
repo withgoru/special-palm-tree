@@ -74,7 +74,7 @@
 	<Button
 		variant="ghost"
 		class={[
-			'text-primary relative z-10 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline dark:hover:bg-transparent',
+			'text-primary relative z-10 min-h-11 min-w-11 px-1 hover:bg-transparent hover:underline aria-disabled:opacity-50 dark:hover:bg-transparent',
 			!isLink && '-my-2.5'
 		]}
 		aria-label={state.keeping
@@ -84,8 +84,9 @@
 				: isLink
 					? m.reader_read_of({ title })
 					: m.reader_kept_of({ title })}
-		aria-disabled={state.keeping}
-		onclick={() => !state.keeping && onkeep?.()}
+		aria-disabled={state.keeping || (item.pending && !state.kept)}
+		aria-describedby={item.pending ? `pending-${item.id}` : undefined}
+		onclick={() => !state.keeping && (!item.pending || state.kept) && onkeep?.()}
 	>
 		{state.keeping
 			? m.reader_keeping()
@@ -164,6 +165,9 @@
 		{#if isLink && url && item.title && item.title !== item.url}
 			<!-- Cut on screen only: the whole address is there to be read out. -->
 			<p class="text-muted-foreground truncate text-sm"><bdi>{item.url}</bdi></p>
+		{/if}
+		{#if item.pending}
+			<p id="pending-{item.id}" class="text-muted-foreground text-sm">{m.link_pending()}</p>
 		{/if}
 		{#if item.summary}
 			<p

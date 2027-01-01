@@ -148,7 +148,6 @@
 	"save_error_already": "You have already saved this.",
 	"save_error_limit": "You can save up to 500 posts and links. Delete or unsave some first.",
 	"save_error_rate": "You can save up to 30 URLs an hour. Try again later.",
-	"save_error_busy": "Another address is still being saved. Try again in a moment.",
 	"account_heading": "Account",
 	"logout": "Log out",
 	"logout_all": "Log out of all devices",
@@ -302,5 +301,6 @@
 	"adding_edit_of": "Edit address: {url}",
 	"adding_dismiss": "Dismiss",
 	"adding_dismiss_of": "Dismiss: {url}",
-	"links_go": "Go to Links"
+	"links_go": "Go to Links",
+	"link_pending": "Getting details…"
 }

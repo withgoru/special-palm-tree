@@ -35,6 +35,7 @@ class Post:
     title: str
     summary: str
     source: str  # the name of the feed; empty for a saved URL
+    saved: bool = False  # a saved URL: labelled as one
 
 
 def _clip(text: str, limit: int) -> str:
@@ -84,8 +85,11 @@ def _embed(post: Post, locale: Locale) -> dict[str, Any]:
         embed["description"] = _markdown(
             post.summary.strip(), MAX_SUMMARY, 2 * MAX_SUMMARY
         )
-    if post.source.strip():
-        embed["footer"] = {"text": _clip(post.source.strip(), _FOOTER)}
+    source = post.source.strip()
+    if post.saved:
+        source = "저장" if locale == "ko" else "Saved"
+    if source:
+        embed["footer"] = {"text": _clip(source, _FOOTER)}
     return embed
 
 

@@ -198,7 +198,7 @@ def test_spreads_a_backlog_over_runs_then_waits_a_day(
 def test_the_job_cleans_up_and_survives_a_failure(
     db: Db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def fetch(url: str, **_: str | None) -> Page:
+    async def fetch(url: str, **_: object) -> Page:
         return Page(url, b"<rss/>")
 
     async def send(url: str, body: bytes) -> Reply:
@@ -206,7 +206,7 @@ def test_the_job_cleans_up_and_survives_a_failure(
 
     def run() -> str:
         settings = Settings(database_path=db.path, service_domain="")
-        return asyncio.run(work(settings, fetch, send, lambda: NOW))
+        return asyncio.run(work(settings, fetch, send, fetch, lambda: NOW))
 
     db.feed(1)
     db.sql("UPDATE feeds SET next_fetch_at = ?", NOW + 1)

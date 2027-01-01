@@ -7,11 +7,12 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from test_feeds_api import World, code_of
 from test_items_api import feed, get, item
-from test_saved import connect_discord, save, sent
+from test_saved import URL, connect_discord, process, save, sent
 
 from adapters.http import parse_url
 from core.feed import FeedError
@@ -65,6 +66,14 @@ class Web:
         return await fetch_capped(url, parse, request, stop=stop, head_only=head_only)
 
 
+def read_saved(world: World, web: Web, client, url: str = URL) -> dict[str, Any]:  # pyright: ignore
+    """Save an address, let the job read its page and return what is listed."""
+    item_id = save(client, url).json()["id"]  # pyright: ignore
+    process(world, web.fetch)
+    items = get(client, filter="links")["items"]  # pyright: ignore
+    return next(entry for entry in items if entry["id"] == item_id)
+
+
 @pytest.fixture
 def world(tmp_path: Path) -> Iterator[World]:
     yield World(tmp_path / "app.db")
@@ -80,7 +89,7 @@ def test_the_description_is_stored_listed_and_sent(world: World) -> None:
     client = world.client(fetch=web.fetch)
     connect_discord(world)
 
-    body = save(client).json()
+    body = read_saved(world, web, client)
 
     assert (body["title"], body["summary"]) == ("Shared", "One & two")
     assert get(client, filter="links")["items"] == [body]
@@ -120,7 +129,7 @@ def test_a_naver_post_is_read_from_the_feed_only(world: World, typed: str) -> No
     web = Web()
     client = world.client(fetch=web.fetch)
 
-    body = save(client, typed).json()
+    body = read_saved(world, web, client, typed)
 
     assert (body["url"], body["title"], body["summary"]) == (
         POST,
@@ -139,13 +148,31 @@ def test_a_redirect_to_a_naver_post_is_not_requested(world: World, target: str) 
     web.redirects = {SHORT: "https://link.example/x", "https://link.example/x": target}
     client = world.client(fetch=web.fetch)
 
-    body = save(client, SHORT).json()
+    body = read_saved(world, web, client, SHORT)
 
     assert (body["url"], body["title"]) == (POST, "글 제목")
     assert web.requested == [SHORT, "https://link.example/x", RSS]
-    # The same post by its own address and by the short link.
+    # By the address of the post and by the short link.
     assert code_of(save(client, POST)) == (409, "already_saved")
     assert code_of(save(client, SHORT)) == (409, "already_saved")
+
+
+def test_a_short_link_to_a_saved_link_keeps_its_own_address(world: World) -> None:
+    web = Web()
+    web.redirects = {SHORT: POST}
+    client = world.client(fetch=web.fetch)
+    connect_discord(world)
+    first = read_saved(world, web, client, POST)["id"]
+    sent(world)
+
+    second = save(client, SHORT).json()["id"]
+    process(world, web.fetch)
+
+    rows = world.sql("SELECT id, url, title FROM items WHERE owner_id = 1 ORDER BY id")
+    assert [row[:2] for row in rows] == [(first, POST), (second, SHORT)]
+    assert rows[1][2] == "글 제목"
+    (message,) = sent(world)
+    assert message["embeds"][0]["url"] == SHORT
 
 
 @pytest.mark.parametrize(
@@ -161,7 +188,7 @@ def test_only_the_address_without_a_feed_entry(world: World, rss: bytes | None) 
     web = Web()
     web.bodies = {} if rss is None else {RSS: rss}
 
-    body = save(world.client(fetch=web.fetch), POST).json()
+    body = read_saved(world, web, world.client(fetch=web.fetch), POST)
 
     assert (body["url"], body["title"], body["summary"]) == (POST, POST, "")
     assert web.requested == [RSS]
@@ -171,7 +198,7 @@ def test_the_feed_may_not_redirect_to_a_page(world: World) -> None:
     web = Web()
     web.redirects = {RSS: POST}
 
-    body = save(world.client(fetch=web.fetch), POST).json()
+    body = read_saved(world, web, world.client(fetch=web.fetch), POST)
 
     assert body["title"] == POST
     assert web.requested == [RSS]
@@ -188,7 +215,7 @@ def test_the_feed_may_not_redirect_to_a_page(world: World) -> None:
 def test_other_naver_pages_are_not_read(world: World, url: str) -> None:
     web = Web()
 
-    body = save(world.client(fetch=web.fetch), url).json()
+    body = read_saved(world, web, world.client(fetch=web.fetch), url)
 
     assert (body["url"], body["title"]) == (url, url)
     assert web.requested == []
@@ -198,7 +225,7 @@ def test_a_short_link_to_another_naver_page_keeps_its_address(world: World) -> N
     web = Web()
     web.redirects = {SHORT: "https://map.naver.com/p/1"}
 
-    body = save(world.client(fetch=web.fetch), SHORT).json()
+    body = read_saved(world, web, world.client(fetch=web.fetch), SHORT)
 
     assert body["url"] == SHORT
     assert web.requested == [SHORT]
@@ -236,7 +263,7 @@ def test_a_direct_save_and_a_post_are_the_same_article(world: World) -> None:
     post = item(world, feed(world, 1), "Post")
     link = f"{POST}?fromRss=true&trackingCode=rss"
     world.sql("UPDATE items SET url = ? WHERE id = ?", link, post)
-    saved = save(client, POST).json()["id"]
+    saved = read_saved(world, web, client, POST)["id"]
 
     listed = {entry["id"]: entry for entry in get(client, filter="all")["items"]}
 
@@ -274,7 +301,7 @@ def test_the_relay_refuses_a_naver_link_but_not_a_post(world: World) -> None:
     post = item(world, feed(world, 1), "Post")
     world.sql("UPDATE items SET url = ? WHERE id = ?", POST, post)
     other = "https://blog.naver.com/someone/2"
-    link = save(client, other).json()["id"]
+    link = read_saved(world, web, client, other)["id"]
     web.requested.clear()
 
     assert code_of(read(client, link)) == (422, "not_readable")
@@ -297,7 +324,7 @@ def test_the_relay_of_a_link_stops_before_a_naver_page(world: World) -> None:
     web = Web()
     web.bodies["https://example.com/post"] = b"<title>t</title>"
     client = world.client(fetch=web.fetch)
-    link = save(client).json()["id"]
+    link = read_saved(world, web, client)["id"]
     web.redirects = {"https://example.com/post": POST}
     web.requested.clear()
 
@@ -347,16 +374,38 @@ def test_a_head_tag_inside_a_script_does_not_end_it() -> None:
     assert head_of(parts)[0] == b"".join(parts)
 
 
-def test_a_short_link_to_a_bookmarked_post_makes_it_a_link(world: World) -> None:
+@pytest.mark.parametrize("found", [True, False])
+def test_a_short_link_to_a_bookmarked_post_takes_its_place(
+    world: World, found: bool
+) -> None:
     web = Web()
     web.redirects = {SHORT: POST}
+    if not found:
+        web.bodies = {}
     client = world.client(fetch=web.fetch)
+    connect_discord(world)
     post = item(world, feed(world, 1), "Post")
-    world.sql("UPDATE items SET url = ? WHERE id = ?", POST, post)
-    copy = client.post(f"/api/items/{post}/save").json()["saved_id"]
+    world.sql("UPDATE items SET url = ?, summary = 's' WHERE id = ?", POST, post)
+    client.post(f"/api/items/{post}/save")
+    sent(world)
 
-    response = save(client, SHORT)
+    link = save(client, SHORT).json()["id"]
+    assert process(world, web.fetch) == " links=1"
 
-    assert response.status_code == 201, response.text
-    assert (response.json()["id"], response.json()["link"]) == (copy, True)
-    assert world.sql("SELECT count(*) FROM items WHERE owner_id = 1") == [(1,)]
+    # One row, with what the feed does not give taken from the bookmark.
+    assert world.sql(
+        "SELECT id, url, title, summary, is_link FROM items WHERE owner_id = 1"
+    ) == [
+        (link, POST, "글 제목", "첫 문장 & 둘째", 1)
+        if found
+        else (link, POST, "Post", "s", 1)
+    ]
+    assert get(client, filter="saved")["items"] == []
+    (listed,) = get(client, filter="links")["items"]
+    assert (listed["read"], listed["pending"]) == (False, False)
+    # As when the address itself is added: nothing is sent.
+    assert sent(world) == []
+    (shown,) = get(client, filter="all")["items"]
+    assert (shown["saved_id"], shown["direct"], shown["link"]) == (link, True, True)
+    assert code_of(save(client, SHORT)) == (409, "already_saved")
+    assert code_of(save(client, POST)) == (409, "already_saved")

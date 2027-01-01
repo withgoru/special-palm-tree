@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from sqlite3 import Connection
 from typing import Annotated, Any
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from adapters.db import connect
 from adapters.feed_store import Refused, subscription
-from adapters.http import parse_url
+from adapters.http import names_private_address, parse_url
 from adapters.item_store import (
     SUMMARY_CHARS,
     Cursor,
@@ -37,7 +37,7 @@ from adapters.saved_store import (
 from api.deps import ApiError, Context, Ctx, CurrentUser, Db
 from core.feed import FeedError
 from core.items import MAX_TITLE, MAX_URL
-from core.saved import find_link, saved_address
+from core.saved import saved_address
 
 router = APIRouter(prefix="/api/items")
 
@@ -121,60 +121,50 @@ def list_items(
 
 
 def _link(
-    item_id: int, url: str, title: str, summary: str, time: int, read: bool
+    item_id: int,
+    url: str,
+    title: str,
+    summary: str,
+    time: int,
+    read: bool,
+    pending: bool = False,
 ) -> dict[str, Any]:
     """A stored link as the list shows it."""
     shown = summary[:SUMMARY_CHARS]
     item = Item(item_id, None, "", url, title, shown, time, read, item_id, True, True)
-    return asdict(item)
+    return asdict(replace(item, pending=pending))
 
 
 @router.post("", status_code=201)
 async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
-    """Store an address with what its page says of it. It is never logged."""
+    """Store an address. No page is fetched: the job reads it. It is never logged."""
     parse = partial(parse_url, service_domain=ctx.settings.service_domain)
     try:
         address = saved_address(body.url, parse)
     except FeedError as error:
         raise ApiError(400, error.code) from None
-    # No await between the test and the addition.
-    if user.id in ctx.saving:
-        raise ApiError(429, "save_busy")
-    ctx.saving.add(user.id)
+    now = ctx.now()
     try:
         # A bookmarked post becomes a link: nothing is fetched or counted.
         if bookmark := await run_in_threadpool(
-            _with_db, ctx, lambda con: adopt(con, user.id, address)
+            _with_db, ctx, lambda con: adopt(con, user.id, address, now)
         ):
             return _link(*bookmark)
         await run_in_threadpool(
-            _with_db, ctx, lambda con: reserve(con, user.id, address, ctx.now())
+            _with_db, ctx, lambda con: reserve(con, user.id, address, now)
         )
-        try:
-            link = await find_link(address, ctx.fetch)
-        except FeedError as error:
-            raise ApiError(400, error.code) from None
-        # A Naver short link is stored as the post that it leads to.
-        address, summary = link.address, link.summary
-        title = link.title or address[:MAX_TITLE]
-        # A short link may lead to a bookmarked post.
-        if bookmark := await run_in_threadpool(
-            _with_db, ctx, lambda con: adopt(con, user.id, address)
-        ):
-            return _link(*bookmark)
-        now = ctx.now()
+        # A name that leads to a private address is refused while the user can be told.
+        if await names_private_address(parse(address, None), ctx.resolve):
+            raise ApiError(400, "blocked_url")
         item_id = await run_in_threadpool(
             _with_db,
             ctx,
-            lambda con: add_url(
-                con, user.id, address, title, now, body.notify, summary
-            ),
+            lambda con: add_url(con, user.id, address, now, body.notify),
         )
     except Refused as error:
         raise _refused(error) from None
-    finally:
-        ctx.saving.discard(user.id)
-    return _link(item_id, address, title, summary, now, False)
+    title = address[:MAX_TITLE]
+    return _link(item_id, address, title, "", now, False, pending=True)
 
 
 @router.post("/{item_id}/save")

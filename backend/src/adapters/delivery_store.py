@@ -132,7 +132,7 @@ def claim(con: sqlite3.Connection, to: Candidate, now: int) -> list[Claimed]:
     with write(con):
         rows = con.execute(
             "SELECT items.id, items.url, items.title, items.summary, "  # noqa: S608
-            "coalesce(feeds.title, ''), deliveries.attempts, "
+            "coalesce(feeds.title, ''), items.feed_id IS NULL, deliveries.attempts, "
             "deliveries.next_attempt_at "
             "FROM deliveries "
             "JOIN users ON users.id = deliveries.user_id "
@@ -144,10 +144,11 @@ def claim(con: sqlite3.Connection, to: Candidate, now: int) -> list[Claimed]:
             "ORDER BY deliveries.next_attempt_at, items.id LIMIT ?",
             (to.user_id, now, to.feed_id, to.webhook_enc, now, BATCH),
         ).fetchall()
-        if rows and rows[0][5] >= ALONE_AFTER:
+        if rows and rows[0][6] >= ALONE_AFTER:
             rows = rows[:1]
         claimed = [
-            Claimed(row[0], Post(*row[1:5]), row[5], row[6]) for row in sorted(rows)
+            Claimed(row[0], Post(*row[1:5], saved=bool(row[5])), row[6], row[7])
+            for row in sorted(rows)
         ]
         con.executemany(
             "UPDATE deliveries SET attempts = ?, next_attempt_at = ? "

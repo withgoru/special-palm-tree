@@ -17,8 +17,6 @@ export type Saved = Awaited<ReturnType<typeof saveUrl>>;
 /** Returns the error code under which the row stays, or undefined to drop it. */
 type Answered = (result: Saved, row: Adding) => Promise<string | undefined>;
 
-// The server takes one save of a user at a time, so the requests of all screens wait in one line.
-let line: Promise<unknown> = Promise.resolve();
 let keys = 0;
 
 export class Adder {
@@ -36,7 +34,7 @@ export class Adder {
 	add(url: string) {
 		if (this.rows.some((row) => row.url === url && row.error === undefined)) return false;
 		this.rows = [{ key: ++keys, url }, ...this.rows.filter((row) => row.url !== url)];
-		this.#send(keys);
+		void this.#send(keys);
 		return true;
 	}
 
@@ -44,10 +42,10 @@ export class Adder {
 		const row = this.rows.find((each) => each.key === key);
 		if (!row || row.error === undefined) return;
 		row.error = undefined;
-		this.#send(key);
+		void this.#send(key);
 	}
 
-	/** A row that is put away before its turn is not sent. */
+	/** The answer for a row that is gone is dropped. */
 	remove(key: number) {
 		this.rows = this.rows.filter((row) => row.key !== key);
 	}
@@ -56,21 +54,16 @@ export class Adder {
 		this.rows = [];
 	}
 
-	#send(key: number) {
+	async #send(key: number) {
 		const find = () => this.rows.find((row) => row.key === key);
-		line = line
-			.then(async () => {
-				const row = find();
-				if (!row) return;
-				const result = await saveUrl(fetch, row.url, this.#notify);
-				if (!find()) return;
-				const error = await this.#answered(result, row);
-				const after = find();
-				if (!after) return;
-				if (error === undefined) this.remove(key);
-				else after.error = error;
-			})
-			// One that broke must not hold the others back.
-			.catch(() => {});
+		const row = find();
+		if (!row) return;
+		const result = await saveUrl(fetch, row.url, this.#notify);
+		if (!find()) return;
+		const error = await this.#answered(result, row);
+		const after = find();
+		if (!after) return;
+		if (error === undefined) this.remove(key);
+		else after.error = error;
 	}
 }
