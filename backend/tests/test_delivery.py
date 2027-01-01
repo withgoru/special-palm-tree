@@ -89,10 +89,15 @@ class World:
     async def fetch(self, url: str, **_: str | None) -> Page:
         return Page(url, self.page)
 
+    async def read_page(self, url: str, **_: object) -> Page:
+        return Page(url, b"")
+
     def run(self, later: int = 60, key: bytes = KEY) -> str:
         self.time += later
         settings = Settings(database_path=self.path, service_domain="", webhook_key=key)
-        return asyncio.run(work(settings, self.fetch, self.send, lambda: self.time))
+        return asyncio.run(
+            work(settings, self.fetch, self.send, self.read_page, lambda: self.time)
+        )
 
     def collect(self, *guids: object) -> None:
         self.page = rss(*guids)

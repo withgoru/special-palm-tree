@@ -7,10 +7,12 @@ from adapters.db import write
 from adapters.delivery_store import queue_saved
 from adapters.feed_store import Refused
 from adapters.http import parse_url
+from core.items import MAX_TITLE
 from core.saved import (
     MAX_SAVED,
     SAVE_WINDOW,
     SAVES_PER_HOUR,
+    Link,
     canonical_address,
     saved_key,
     with_fragment,
@@ -73,7 +75,7 @@ def _check_new(con: sqlite3.Connection, user_id: int, key: str) -> None:
 
 
 def reserve(con: sqlite3.Connection, user_id: int, address: str, now: int) -> None:
-    """Count one direct save before its page is fetched."""
+    """Count one direct save, refused or not later on."""
     with write(con):
         _check_new(con, user_id, saved_key(address))
         (recent,) = con.execute(
@@ -93,23 +95,98 @@ def add_url(
     con: sqlite3.Connection,
     user_id: int,
     address: str,
-    title: str,
     now: int,
     notify: bool = True,
-    summary: str = "",
 ) -> int:
-    """Store a direct save, with its delivery, if wanted, in the same transaction."""
+    """Store a direct save under its address, for the job to read its page."""
     key = saved_key(address)
     with write(con):
         _check_new(con, user_id, key)
         ((item_id,),) = con.execute(
-            "INSERT INTO items (owner_id, dedupe_key, url, title, summary, "
-            "created_at, is_link) VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING id",
-            (user_id, key, address, title, summary, now),
+            "INSERT INTO items "
+            "(owner_id, dedupe_key, url, title, created_at, is_link, pending_notify) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?) RETURNING id",
+            (user_id, key, address, address[:MAX_TITLE], now, notify),
         ).fetchall()
+    return item_id
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A saved link whose page is still to be read."""
+
+    item_id: int
+    url: str
+
+
+def abandoned_links(con: sqlite3.Connection) -> list[int]:
+    """Links that a run claimed and did not finish. Only one job runs at a time."""
+    rows = con.execute(
+        "SELECT id FROM items WHERE pending_notify IS NOT NULL AND pending_tries > 0"
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def waiting_links(con: sqlite3.Connection, limit: int) -> list[int]:
+    """The links to read next. The users take turns, each with the oldest first."""
+    rows = con.execute(
+        "SELECT id FROM (SELECT id, "
+        "row_number() OVER (PARTITION BY owner_id ORDER BY id) AS turn "
+        "FROM items WHERE pending_notify IS NOT NULL AND pending_tries = 0) "
+        "ORDER BY turn, id LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def claim_link(con: sqlite3.Connection, item_id: int) -> Pending | None:
+    """Count the one attempt before it is made. None if the link is gone."""
+    row = con.execute(
+        "UPDATE items SET pending_tries = 1 "
+        "WHERE id = ? AND pending_notify IS NOT NULL RETURNING id, url",
+        (item_id,),
+    ).fetchall()
+    return Pending(*row[0]) if row else None
+
+
+def finish_link(
+    con: sqlite3.Connection, item_id: int, link: Link | None, now: int
+) -> None:
+    """Store what was read, None for nothing, and queue the delivery, if wanted.
+
+    One transaction. A link that was deleted meanwhile is left alone.
+    """
+    with write(con):
+        row = con.execute(
+            "SELECT owner_id, url, pending_notify FROM items "
+            "WHERE id = ? AND pending_notify IS NOT NULL",
+            (item_id,),
+        ).fetchone()
+        if row is None:
+            return
+        user_id, url, notify = row
+        if link is not None:
+            if link.address != url:
+                key = saved_key(link.address)
+                other = saved_by_key(con, user_id, [key]).get(key)
+                # Saved already under what a short link leads to: both rows stay,
+                # each under its own address.
+                if other is None or other.id == item_id:
+                    url = link.address
+                    con.execute(
+                        "UPDATE items SET url = ?, dedupe_key = ? WHERE id = ?",
+                        (url, key, item_id),
+                    )
+            con.execute(
+                "UPDATE items SET title = ?, summary = ? WHERE id = ?",
+                (link.title or url[:MAX_TITLE], link.summary, item_id),
+            )
+        con.execute(
+            "UPDATE items SET pending_notify = NULL, pending_tries = 0 WHERE id = ?",
+            (item_id,),
+        )
         if notify:
             queue_saved(con, user_id, item_id, now)
-    return item_id
 
 
 def _post(

@@ -45,6 +45,7 @@ def test_real_migrations_apply_once(tmp_path: Path) -> None:
             "0003_item_list.sql",
             "0004_saved_list.sql",
             "0005_links.sql",
+            "0006_pending_links.sql",
         ]
     with closing(connect(path)) as con:
         assert migrate(con) == []

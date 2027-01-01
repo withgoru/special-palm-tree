@@ -21,6 +21,8 @@ from core.fetch import Page, Response, Url, fetch_capped, is_public_address
 TIMEOUT_SECONDS = 10.0
 # Per address, so that one unreachable address does not use up the whole time.
 CONNECT_SECONDS = 4.0
+# For the check of a name while a save waits.
+LOOKUP_SECONDS = 2.0
 
 _HEADERS = [
     ("User-Agent", "special-palm-tree"),
@@ -41,6 +43,20 @@ async def resolve_host(host: str, port: int) -> list[str]:
         host, port, type=socket.SOCK_STREAM
     )
     return list(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+async def names_private_address(url: Url, resolve: Resolve = resolve_host) -> bool:
+    """Whether the host of url is known now to lead to an address that is refused.
+
+    Nothing is requested. False without an answer in time: every fetch checks again.
+    """
+    port = _DEFAULT_PORTS[url.scheme] if not url.port else int(url.port)
+    try:
+        async with asyncio.timeout(LOOKUP_SECONDS):
+            addresses = await resolve(url.host, port)
+    except Exception:
+        return False
+    return not all(map(is_public_address, addresses))
 
 
 def _ascii_host(host: str) -> str:

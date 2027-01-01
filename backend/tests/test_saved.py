@@ -6,18 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_feeds_api import World, code_of
 from test_items_api import feed, get, ids, item, read, read_all
 
 from adapters.delivery import deliver_due
 from adapters.http import parse_url
+from adapters.links import LINKS_PER_RUN, START_SECONDS, read_pending
 from adapters.services import Reply
 from adapters.webhook_crypto import encrypt
-from api.deps import Context
 from core.feed import FeedError
-from core.fetch import Page
+from core.fetch import LinkFetch, Page
 from core.saved import MAX_SAVED, SAVES_PER_HOUR, page_info, saved_key
 
 URL = "https://example.com/post"
@@ -57,6 +56,18 @@ def sent(world: World) -> list[dict[str, Any]]:
     return bodies
 
 
+def process(world: World, fetch: LinkFetch | None = None) -> str:
+    """The step of the job that reads the pages of new links."""
+    return asyncio.run(
+        read_pending(
+            world.settings.database_path,
+            fetch or world.fetch,
+            lambda: world.time,
+            world.time,
+        )
+    )
+
+
 def add_saved(world: World, count: int, user: int = 1) -> None:
     for n in range(count):
         world.sql(
@@ -74,15 +85,26 @@ def test_saves_an_address_with_its_title_and_sends_it_once(world: World) -> None
 
     assert response.status_code == 201, response.text
     body = response.json()
-    assert (body["url"], body["title"], body["feed_id"]) == (URL, "A & B", None)
+    assert (body["url"], body["title"], body["feed_id"]) == (URL, URL, None)
     assert (body["saved_id"], body["direct"]) == (body["id"], True)
     assert get(client)["items"] == [body]
     assert get(client, filter="saved")["has_saved"] is True
+    # Nothing is fetched or queued while the user waits.
+    assert (world.fetched, sent(world)) == ([], [])
+
+    assert process(world) == " links=1"
+
+    assert get(client)["items"] == [{**body, "title": "A & B"}]
     (message,) = sent(world)
-    assert message["embeds"][0] == {"title": "A & B", "url": URL}
+    assert message["embeds"][0] == {
+        "title": "A & B",
+        "url": URL,
+        "footer": {"text": "Saved"},
+    }
     assert message["allowed_mentions"] == {"parse": []}
     assert sent(world) == []
     assert code_of(save(client)) == (409, "already_saved")
+    assert process(world) == ""
     assert world.fetched == [URL]
 
 
@@ -102,8 +124,16 @@ def test_the_address_is_the_title_when_there_is_none(
     world: World, page: bytes | Exception
 ) -> None:
     world.pages[URL] = page
+    client = world.client()
+    connect_discord(world)
+    save(client)
 
-    assert save(world.client()).json()["title"] == URL
+    assert process(world) == " links=1"
+
+    assert get(client)["items"][0]["title"] == URL
+    (message,) = sent(world)
+    assert message["embeds"][0]["url"] == URL
+    assert process(world) == ""
 
 
 def test_the_fragment_is_kept_and_tells_addresses_apart(world: World) -> None:
@@ -134,13 +164,37 @@ def test_rejects_forbidden_addresses_before_any_request(world: World, url: str) 
     assert world.sql("SELECT count(*) FROM rate_events") == [(0,)]
 
 
-def test_a_forbidden_target_found_while_fetching_stores_nothing(world: World) -> None:
-    # A private address behind the name, or a redirect to one.
-    world.pages[URL] = FeedError("blocked_url")
+def test_a_name_of_a_private_address_stores_nothing(world: World) -> None:
+    world.addresses["example.com"] = ["93.184.215.14", "127.0.0.1"]
 
     assert code_of(save(world.client())) == (400, "blocked_url")
 
+    assert world.fetched == []
     assert world.sql("SELECT count(*) FROM items") == [(0,)]
+
+
+def test_a_name_that_cannot_be_looked_up_is_left_to_the_job(world: World) -> None:
+    async def resolve(host: str, port: int) -> list[str]:
+        raise OSError
+
+    world.resolve = resolve
+
+    assert save(world.client()).status_code == 201
+
+
+def test_a_forbidden_target_found_later_is_not_tried_again(world: World) -> None:
+    # A redirect to a private address shows only when the page is requested.
+    world.pages[URL] = FeedError("blocked_url")
+    client = world.client()
+    connect_discord(world)
+    save(client)
+
+    assert process(world) == " links=1"
+    assert process(world) == ""
+
+    assert world.fetched == [URL]
+    assert get(client)["items"][0]["title"] == URL
+    assert len(sent(world)) == 1
 
 
 def test_the_default_fetch_is_the_guarded_one(world: World) -> None:
@@ -176,18 +230,90 @@ def test_total_limit_counts_copies_and_urls(world: World) -> None:
     assert world.fetched == []
 
 
-def test_one_fetch_at_a_time_per_user(world: World) -> None:
+def test_saves_in_a_row_are_taken_and_read_a_few_at_a_time(world: World) -> None:
     client = world.client()
-    assert isinstance(client.app, FastAPI)
-    context: Context = client.app.state.context
-    context.saving.add(1)
+    connect_discord(world)
+    for n in range(LINKS_PER_RUN + 1):
+        assert save(client, f"https://example.com/{n}").status_code == 201
 
-    assert code_of(save(client)) == (429, "save_busy")
+    assert process(world) == f" links={LINKS_PER_RUN}"
+    assert process(world) == " links=1"
+    assert len(world.fetched) == LINKS_PER_RUN + 1
 
-    context.saving.clear()
-    world.pages[URL] = RuntimeError()
-    assert save(client).status_code == 201
-    assert context.saving == set()
+
+def test_users_take_turns(world: World) -> None:
+    first, second = world.client(), world.client(2)
+    for n in range(LINKS_PER_RUN + 1):
+        save(first, f"https://example.com/{n}")
+    save(second, "https://example.com/theirs")
+
+    process(world)
+
+    assert "https://example.com/theirs" in world.fetched
+
+
+def test_no_link_is_started_late_in_a_run(world: World) -> None:
+    save(world.client())
+
+    result = asyncio.run(
+        read_pending(
+            world.settings.database_path,
+            world.fetch,
+            lambda: world.time + START_SECONDS,
+            world.time,
+        )
+    )
+
+    assert (result, world.fetched) == ("", [])
+
+
+def test_a_run_that_dies_does_not_read_the_link_again(world: World) -> None:
+    client = world.client()
+    connect_discord(world)
+    save(client)
+
+    async def die(url: str, **_: object) -> Page:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        process(world, die)
+    assert sent(world) == []
+
+    assert process(world) == " links=1"
+
+    assert world.fetched == []
+    (message,) = sent(world)
+    assert message["embeds"][0]["title"] == URL.replace("-", "\\-")
+    assert process(world) == ""
+
+
+def test_a_link_deleted_before_or_while_it_is_read(world: World) -> None:
+    client = world.client()
+    connect_discord(world)
+    client.delete(f"/api/items/{save(client).json()['id']}")
+    assert process(world) == ""
+
+    item_id = save(client).json()["id"]
+
+    async def fetch(url: str, **_: object) -> Page:
+        client.delete(f"/api/items/{item_id}")
+        return Page(url, b"<title>t</title>")
+
+    process(world, fetch)
+
+    assert world.sql("SELECT count(*) FROM items") == [(0,)]
+    assert sent(world) == []
+
+
+def test_the_label_is_in_the_language_of_the_user(world: World) -> None:
+    client = world.client()
+    connect_discord(world)
+    world.sql("UPDATE users SET locale = 'ko'")
+    save(client)
+    process(world)
+
+    (message,) = sent(world)
+    assert message["embeds"][0]["footer"] == {"text": "저장"}
 
 
 def test_saving_a_post_copies_it_without_request_or_delivery(world: World) -> None:
@@ -294,6 +420,7 @@ def test_delete_removes_state_and_delivery(world: World) -> None:
     client = world.client()
     connect_discord(world)
     saved = save(client).json()["id"]
+    process(world)
     read(client, saved)
 
     assert client.delete(f"/api/items/{saved}").status_code == 200
@@ -367,6 +494,7 @@ def test_notify_false_queues_nothing(world: World) -> None:
     response = client.post("/api/items", json={"url": URL, "notify": False})
 
     assert response.status_code == 201, response.text
+    assert process(world) == " links=1"
     assert world.sql("SELECT count(*) FROM deliveries") == [(0,)]
     assert sent(world) == []
 
@@ -399,15 +527,16 @@ def test_a_saved_post_answers_with_the_address_of_the_post(world: World) -> None
 
 
 def test_the_addition_answers_with_the_item_saved_meanwhile(world: World) -> None:
-    async def fetch(url: str, **_: object) -> Page:
+    async def resolve(host: str, port: int) -> list[str]:
         world.sql(
             "INSERT INTO items (id, owner_id, dedupe_key, url) VALUES (70, 1, ?, ?)",
-            saved_key(url),
-            url,
+            saved_key(URL),
+            URL,
         )
-        return Page(url, b"")
+        return ["93.184.215.14"]
 
-    response = save(world.client(fetch=fetch))
+    world.resolve = resolve
+    response = save(world.client())
 
     assert response.json() == {"error": "already_saved", "id": 70, "url": URL}
 

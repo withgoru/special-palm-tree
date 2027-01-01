@@ -14,9 +14,8 @@ from pydantic import BaseModel, Field, StrictBool
 
 from adapters.db import connect
 from adapters.feed_store import Refused, subscription
-from adapters.http import parse_url
+from adapters.http import names_private_address, parse_url
 from adapters.item_store import (
-    SUMMARY_CHARS,
     Cursor,
     Item,
     View,
@@ -36,7 +35,7 @@ from adapters.saved_store import (
 from api.deps import ApiError, Context, Ctx, CurrentUser, Db
 from core.feed import FeedError
 from core.items import MAX_TITLE, MAX_URL
-from core.saved import find_link, saved_address
+from core.saved import saved_address
 
 router = APIRouter(prefix="/api/items")
 
@@ -120,41 +119,29 @@ def list_items(
 
 @router.post("", status_code=201)
 async def save_url(body: NewSave, user: CurrentUser, ctx: Ctx) -> dict[str, Any]:
-    """Store an address with what its page says of it. It is never logged."""
+    """Store an address. No page is fetched: the job reads it. It is never logged."""
     parse = partial(parse_url, service_domain=ctx.settings.service_domain)
     try:
         address = saved_address(body.url, parse)
     except FeedError as error:
         raise ApiError(400, error.code) from None
-    # No await between the test and the addition.
-    if user.id in ctx.saving:
-        raise ApiError(429, "save_busy")
-    ctx.saving.add(user.id)
+    now = ctx.now()
     try:
         await run_in_threadpool(
-            _with_db, ctx, lambda con: reserve(con, user.id, address, ctx.now())
+            _with_db, ctx, lambda con: reserve(con, user.id, address, now)
         )
-        try:
-            link = await find_link(address, ctx.fetch)
-        except FeedError as error:
-            raise ApiError(400, error.code) from None
-        # A Naver short link is stored as the post that it leads to.
-        address, summary = link.address, link.summary
-        title = link.title or address[:MAX_TITLE]
-        now = ctx.now()
+        # A name that leads to a private address is refused while the user can be told.
+        if await names_private_address(parse(address, None), ctx.resolve):
+            raise ApiError(400, "blocked_url")
         item_id = await run_in_threadpool(
             _with_db,
             ctx,
-            lambda con: add_url(
-                con, user.id, address, title, now, body.notify, summary
-            ),
+            lambda con: add_url(con, user.id, address, now, body.notify),
         )
     except Refused as error:
         raise _refused(error) from None
-    finally:
-        ctx.saving.discard(user.id)
-    shown = summary[:SUMMARY_CHARS]
-    item = Item(item_id, None, "", address, title, shown, now, False, item_id, True)
+    title = address[:MAX_TITLE]
+    item = Item(item_id, None, "", address, title, "", now, False, item_id, True)
     return asdict(item)
 
 
