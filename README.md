@@ -1,85 +1,121 @@
 <p align="center">
 	<picture>
 		<source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-		<img src="docs/images/logo-light.svg" alt="Snagfeed" width="360">
+		<img src="docs/images/logo-light.svg" alt="" width="360">
 	</picture>
 </p>
 
-# special-palm-tree
+<h1 align="center">Snagfeed: new posts and saved links, sent to your Discord</h1>
 
-RSS 새 글과 나중에 볼 링크를 한곳에 모으고 Discord로 받아 보는 작은 웹 서비스입니다. 개인용으로 만들었고, 초대한 메일 주소만 가입합니다. 화면은 한국어와 영어입니다.
+<p align="center">
+	<a href="https://github.com/withgoru/snagfeed/actions/workflows/ci.yml"><img src="https://github.com/withgoru/snagfeed/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+	<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+	<img src="https://img.shields.io/badge/python-3.14-3776ab" alt="Python 3.14">
+	<img src="https://img.shields.io/badge/SvelteKit-PWA-ff3e00" alt="SvelteKit PWA">
+</p>
 
-## 할 수 있는 일
+Snagfeed is a small, self-hosted web service that collects RSS/Atom feeds and the links you want to read later, and delivers them to a Discord channel. It runs on one small virtual machine with SQLite. Accounts are invite-only, and the interface is in English and Korean.
 
-- **피드:** RSS/Atom 주소나 사이트 주소로 구독합니다. OPML로 가져오고 내보냅니다.
-- **Discord 전송:** 30분마다 새 글을 확인해 내 webhook으로 보냅니다. 피드마다 끌 수 있습니다.
-- **링크:** 주소를 붙여 넣거나 아이폰 공유 메뉴의 단축어로 담습니다. 메모와 알림 날짜를 달 수 있습니다.
-- **Reader:** 브라우저에서 본문 글자만 뽑아 기기에 두고 오프라인에서 읽습니다.
+<p align="center">
+	<img src="docs/images/screens.png" alt="The Posts screen with unread feed items, and the Links screen with saved links and their memos (example data)" width="600">
+</p>
 
-자세한 동작과 한도는 [docs/prd.md](docs/prd.md)에 있습니다.
+## Getting started
 
-## 구성
+- [Run it on your computer](#run-it-on-your-computer) →
+- [Install and operate it on a server](docs/operations.md) (in Korean) →
 
-| 폴더 | 내용 |
-|---|---|
-| [backend/](backend/) | Python 3.14, FastAPI, SQLite. API와 주기 작업 |
-| [frontend/](frontend/) | SvelteKit(정적 빌드), PWA |
-| [deploy/](deploy/) | Google Compute Engine VM 한 대에 설치하는 파일(Caddy, systemd) |
+## Features
 
-`main`에 머지하면 VM이 알아서 배포합니다. 설치와 운영은 [docs/operations.md](docs/operations.md)를 봅니다.
+- Subscribe by feed address or site address
+- OPML import and export
+- Discord delivery through your own webhook, with a switch per feed
+- Save links by pasting them, or from the iPhone share sheet with a Shortcut
+- A memo and a reminder date on each link
+- Reader: article text kept on your device, readable offline
+- Installable web app, with pull to refresh on the iPhone home screen
+- Sign in with a code sent by email, no password
+- Invite list for the owner
 
-## 로컬 실행
+See the [product requirements](docs/prd.md) for the exact behaviour and limits (in Korean) →
 
-필요한 것: [uv](https://docs.astral.sh/uv/), Node.js 22.19 이상.
+## Run it on your computer
 
-처음 한 번, 준비하고 키를 만들어 둡니다. `backend/data/`는 git에 올라가지 않습니다. 키를 다시 만들면 저장한 webhook을 읽을 수 없으니 파일을 그대로 씁니다.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 22.19 or later.
+
+Prepare the database and the keys once. `backend/data/` is not tracked by git. Keep the key file: with new keys, a stored webhook cannot be read.
 
 ```bash
 cd backend && uv sync --locked && uv run python src/migrate.py   # SQLite: backend/data/app.db
 [ -f data/local.env ] || printf 'AUTH_SECRET=%s\nWEBHOOK_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > data/local.env
 ```
 
-터미널 1, API:
+Start the API in one terminal. The Turnstile key below is Cloudflare's public test key.
 
 ```bash
 cd backend && set -a && . data/local.env && set +a
-export TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA   # Cloudflare 공개 시험용 키
+export TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 MAIL_CONSOLE=1 uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 8000
 ```
 
-터미널 2, 화면:
+Start the web app in another.
 
 ```bash
 cd frontend && cp .env.example .env && npm ci && npm run dev
 ```
 
-로그인하려면 내 메일 주소를 한 번 초대합니다(소문자로 적습니다). 로그인 코드는 메일 대신 터미널 1에 출력됩니다.
+## Examples
+
+Invite your own address (in lower case) so that you can sign in. The sign-in code is printed in the API's terminal instead of being mailed:
 
 ```bash
 cd backend && uv run python -c "import sqlite3; c = sqlite3.connect('data/app.db'); c.execute('INSERT INTO invites (email) VALUES (?)', ('me@example.com',)); c.commit()"
 ```
 
-피드 수집, 링크 제목 채우기, Discord 전송은 주기 작업이 합니다. 로컬에서는 필요할 때 한 번씩, API와 같은 키로 실행합니다.
+Fetch feeds, read link titles and send to Discord once. On a server a timer does this; locally, run it when you need it, with the same keys as the API:
 
 ```bash
 cd backend && set -a && . data/local.env && set +a && uv run python src/job.py
 ```
 
-## 검사
+Check the backend before a pull request:
 
 ```bash
 cd backend && uv sync --locked && uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest
 ```
 
+Check the frontend:
+
 ```bash
 cd frontend && npm ci && npm run lint && npm run check && npm test && npm run build
 ```
 
-## 문서
+## How it is built
 
-- [PRD](docs/prd.md) · [화면 흐름](docs/user-flow.md) · [디자인 시스템](docs/design-system.md) · [기술 설계](docs/design.md) · [운영](docs/operations.md)
-- 개발 원칙: [CONTRIBUTING.md](CONTRIBUTING.md)
+| Folder | Contents |
+|---|---|
+| [backend/](backend/) | Python, FastAPI, SQLite: the API and the periodic job |
+| [frontend/](frontend/) | SvelteKit, built as static files, installable as a PWA |
+| [deploy/](deploy/) | Files for one Google Compute Engine VM (Caddy, systemd) |
 
-## 라이선스
+Every merge to `main` is deployed by the VM itself once CI has passed.
+
+## Documentation
+
+The documents are written in Korean.
+
+- [Product requirements](docs/prd.md)
+- [Screen flows](docs/user-flow.md)
+- [Design system](docs/design-system.md)
+- [Technical design](docs/design.md)
+- [Operations](docs/operations.md)
+
+## Contributing
+
+Work is planned in issues and merged through pull requests, with Conventional Commits in English. Bug reports and ideas are welcome as issues.
+
+See the [contribution guide](CONTRIBUTING.md) (in Korean) →
+
+## License
 
 [MIT](LICENSE)
