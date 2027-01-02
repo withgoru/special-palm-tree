@@ -245,6 +245,34 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 보관 정리는 같은 작업이 하루 한 번 한다([design.md](design.md) 6절). 지우거나 비운 것이 있으면 같은 줄에 `blanked=…`(비운 글 수), `purged=…`(지운 행 수)가, 실패하면 `cleanup_error=failed`가 붙는다. **되돌릴 수 없다.** 필요하면 백업(최대 30일)에서만 꺼낼 수 있다.
 
+## 초대 전 점검 (Owner)
+
+Owner 2주 사용 뒤, 다른 사람을 초대하기 전에 한 번 확인한다(issue #29, prd.md 3절).
+
+**전송 지연:** VM에서 실행한다. 최근 14일에 보낸 피드 글 중 발행 후 35분 안에 도착한 비율(목표 90% 이상)과 90번째 값(분), 전송 실패 건수가 나온다. 첫 수집분, 구독 직후의 최근 글, 발행 시각이 없는 글, 링크는 뺀다. 다시 켠 피드는 켠 뒤의 글만 센다. 해지한 구독의 글은 빠진다.
+
+```bash
+sudo -u spt-app sqlite3 -readonly /var/lib/spt/app.db <<'SQL'
+WITH d AS (
+  SELECT (dv.sent_at - i.published_at) / 60.0 AS minutes
+  FROM deliveries dv
+  JOIN items i ON i.id = dv.item_id
+  JOIN feeds f ON f.id = i.feed_id
+  JOIN subscriptions s ON s.user_id = dv.user_id AND s.feed_id = i.feed_id
+  WHERE dv.status = 'sent' AND i.published_at IS NOT NULL
+    AND i.created_at > f.initialized_at + 60
+    AND i.created_at > s.created_at + 60
+    AND dv.sent_at >= unixepoch() - 14 * 86400
+)
+SELECT count(*) AS sent,
+  round(100.0 * sum(minutes <= 35) / count(*), 1) AS within_35_percent,
+  round((SELECT minutes FROM d ORDER BY minutes
+         LIMIT 1 OFFSET (SELECT (count(*) * 9 + 9) / 10 - 1 FROM d)), 1) AS p90_minutes
+FROM d;
+SELECT count(*) AS failed FROM deliveries WHERE status = 'failed';
+SQL
+```
+
 ## 로그 보관 기간 (Owner)
 
 서버 로그는 systemd journal에 쌓인다. 앱 로그에는 주소를 남기지 않고 접근 로그도 끄지만, Caddy의 오류 로그에는 접속 IP가 들어갈 수 있다(`Authorization`·`Cookie` 값은 Caddy가 기본으로 가린다. `log_credentials`를 켜지 않는다). journal의 기본 설정은 용량만 제한하므로, 화면 안내("최대 30일")에 맞게 VM에서 한 번 설정한다. `install.sh`는 이 설정을 하지 않으며, VM을 새로 만들면 다시 한다. 이 절차는 실제 VM에서 **확인 안 됨**이다.
