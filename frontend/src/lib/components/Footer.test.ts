@@ -22,4 +22,18 @@ describe('Footer', () => {
 
 		expect(body.includes('<footer')).toBe(shown);
 	});
+
+	// The menu below keeps clear of the home indicator; without it the footer has to.
+	it.each([
+		['/', 'pb-[calc(', 'wide:pb-[calc('],
+		['/login', 'pb-[calc(', 'wide:pb-[calc('],
+		['/settings', 'wide:pb-[calc(', ' pb-[calc(']
+	])('on %s keeps clear of the home indicator', (path, has, lacks) => {
+		page.url = new URL(path, 'http://localhost');
+
+		const { body } = render(Footer);
+
+		expect(body).toContain(has);
+		expect(body).not.toContain(lacks);
+	});
 });
