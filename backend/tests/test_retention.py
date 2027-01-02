@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 
 from adapters import retention
 from adapters.config import Settings
-from adapters.db import connect, migrate
+from adapters.db import connect, migrate, write
 from adapters.feed_store import known_keys
 from adapters.item_store import page
 from adapters.retention import (
@@ -219,3 +220,58 @@ def test_the_job_cleans_up_and_survives_a_failure(
 
     monkeypatch.setattr("job.clean_up", broken)
     assert run() == "job status=ok feeds=0 failed=0 cleanup_error=failed"
+
+
+def test_searches_without_the_write_lock_and_checks_again(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.feed(1)
+    for item in (1, 2, 3):
+        db.post(item, KEEP_READ, 1)
+    db.post(4, KEEP_READ, 1)
+    for item in (2, 4):
+        db.sql(
+            "INSERT INTO deliveries (user_id, item_id, status) "
+            "VALUES (1, ?, 'pending')",
+            item,
+        )
+    search = retention._old_posts  # pyright: ignore[reportPrivateUsage]
+
+    def search_then_write(con: sqlite3.Connection, now: int) -> list[int]:
+        found = search(con, now)
+        assert not con.in_transaction
+        # Another writer gets in, and changes what the search saw.
+        with closing(connect(db.path)) as other:
+            other.execute("PRAGMA busy_timeout = 0")
+            with write(other):
+                other.execute("UPDATE item_states SET read_at = NULL WHERE item_id = 2")
+        return found
+
+    monkeypatch.setattr(retention, "_old_posts", search_then_write)
+
+    assert db.clean() == " blanked=3"
+
+    assert db.kept() == [2]
+    # Only a blanked post loses its pending delivery.
+    assert db.sql("SELECT item_id FROM deliveries") == [(2,)]
+
+
+def test_a_full_batch_is_not_the_end_of_the_day(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.feed(1)
+    db.post(1, KEEP_READ, 1)
+    db.post(2, KEEP_READ, 1)
+    monkeypatch.setattr(retention, "BATCH", 1)
+    search = retention._old_posts  # pyright: ignore[reportPrivateUsage]
+
+    def lose_it(con: sqlite3.Connection, now: int) -> list[int]:
+        found = search(con, now)
+        db.sql("UPDATE item_states SET read_at = NULL WHERE item_id = ?", found[0])
+        return found
+
+    monkeypatch.setattr(retention, "_old_posts", lose_it)
+
+    db.clean()
+
+    assert db.sql("SELECT * FROM app_state WHERE key = ?", CLEANED_AT) == []
