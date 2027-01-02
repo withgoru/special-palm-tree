@@ -68,7 +68,7 @@
 
 <a
 	href="#main"
-	class="bg-card text-foreground sr-only z-20 rounded-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-2"
+	class="bg-card text-foreground sr-only z-30 rounded-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-2"
 >
 	{m.skip_to_content()}
 </a>
