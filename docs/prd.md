@@ -1,6 +1,6 @@
 # PRD: RSS 피더 + Discord 전송 (1차)
 
-결정 기록: issue #7. 화면 흐름: [user-flow.md](user-flow.md). 디자인: [design-system.md](design-system.md). 기술 설계: [design.md](design.md). 서비스 이름은 아직 정하지 않았다.
+결정 기록: issue #7. 화면 흐름: [user-flow.md](user-flow.md). 디자인: [design-system.md](design-system.md). 기술 설계: [design.md](design.md). 서비스 이름은 Snagfeed다.
 
 ## 1. 문제
 
@@ -97,7 +97,3 @@
 - 서비스 전체 피드 90개, 사용자당 20개, 수집 주기 30분
 - 구독자가 모두 읽은 글은 90일, 그렇지 않은 글은 180일 뒤 내용 삭제. 저장한 URL은 계속 보관
 - 서버는 Google Compute Engine `e2-micro` 1대(미국)다. 비용은 Owner의 월 크레딧 안에 둔다.
-
-## 7. 아직 정하지 않은 것
-
-- 서비스 이름

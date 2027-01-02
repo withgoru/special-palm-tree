@@ -49,7 +49,7 @@ async def _request(
                 async with pool.stream(
                     "POST",
                     url,
-                    headers={"User-Agent": "special-palm-tree", **headers},
+                    headers={"User-Agent": "Snagfeed", **headers},
                     content=body,
                 ) as response:
                     data = bytearray()

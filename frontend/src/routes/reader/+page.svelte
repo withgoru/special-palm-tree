@@ -176,7 +176,7 @@
 
 <svelte:head>
 	<!-- Not the article's title: the statistics read this one. -->
-	<title>{m.nav_reader()} · special-palm-tree</title>
+	<title>{m.nav_reader()} · Snagfeed</title>
 </svelte:head>
 
 {#snippet kept()}

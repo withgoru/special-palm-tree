@@ -24,13 +24,13 @@
 </script>
 
 <svelte:head>
-	<title>{m.landing_title()} · special-palm-tree</title>
+	<title>{m.landing_title()} · Snagfeed</title>
 	<meta name="description" content={m.login_intro()} />
 </svelte:head>
 
 <div class="flex flex-col gap-8">
 	<header class="flex flex-col items-start gap-3">
-		<h1>special-palm-tree</h1>
+		<h1>Snagfeed</h1>
 		<p>{m.login_intro()}</p>
 		<Button href={resolve('/login')} class="min-h-11 min-w-28 px-4 text-base">
 			{m.login_title()}

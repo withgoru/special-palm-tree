@@ -198,7 +198,7 @@
 </script>
 
 <svelte:head>
-	<title>{m.opml_import()} · special-palm-tree</title>
+	<title>{m.opml_import()} · Snagfeed</title>
 </svelte:head>
 
 <h1 bind:this={title} tabindex="-1">{m.opml_import()}</h1>

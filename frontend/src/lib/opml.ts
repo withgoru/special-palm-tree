@@ -45,7 +45,7 @@ export function writeOpml(feeds: { url: string; title: string | null }[]) {
 		'<?xml version="1.0" encoding="UTF-8"?>',
 		'<opml version="2.0">',
 		'  <head>',
-		'    <title>special-palm-tree</title>',
+		'    <title>Snagfeed</title>',
 		'  </head>',
 		'  <body>',
 		...outlines,

@@ -446,7 +446,7 @@
 </script>
 
 <svelte:head>
-	<title>{m.nav_links()} · special-palm-tree</title>
+	<title>{m.nav_links()} · Snagfeed</title>
 </svelte:head>
 
 <div class="flex flex-wrap items-center justify-between gap-2">

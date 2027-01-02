@@ -1,7 +1,7 @@
 {
 	"id": "/posts",
-	"name": "special-palm-tree",
-	"short_name": "palm tree",
+	"name": "Snagfeed",
+	"short_name": "Snagfeed",
 	"start_url": "/posts",
 	"scope": "/",
 	"display": "standalone",

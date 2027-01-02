@@ -61,7 +61,7 @@
 
 <svelte:head>
 	{#if data.unreachable}
-		<title>{unreachableTitle} · special-palm-tree</title>
+		<title>{unreachableTitle} · Snagfeed</title>
 	{/if}
 </svelte:head>
 
