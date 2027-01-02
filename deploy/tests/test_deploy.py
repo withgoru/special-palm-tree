@@ -4,6 +4,7 @@ import gzip
 import io
 import json
 import os
+import re
 import sqlite3
 import time
 import urllib.request
@@ -292,3 +293,13 @@ def test_failed_upload_records_no_time(system: FakeSystem, tmp_path: Path) -> No
     with pytest.raises(OSError, match="refused"):
         backup.backup(system.paths.database, tmp_path, "test-bucket", Refusing(), 0)
     assert backed_up(system.paths.database) == []
+
+
+def test_caddy_tells_browsers_to_use_only_https() -> None:
+    caddyfile = (Path(__file__).parents[1] / "Caddyfile").read_text()
+    found = re.findall(
+        r"^(\t*)header Strict-Transport-Security (.+)$", caddyfile, re.MULTILINE
+    )
+
+    # Once, for the whole site (one tab), and for this host only.
+    assert found == [("\t", '"max-age=604800"')]
