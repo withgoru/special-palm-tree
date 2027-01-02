@@ -100,7 +100,7 @@
 	{#if !bare}
 		<nav
 			aria-label={m.nav_label()}
-			class="bg-background wide:static wide:order-none sticky bottom-0 z-10 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
+			class="bg-background wide:static wide:order-none sticky bottom-0 z-20 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
 		>
 			<ul
 				class="wide:justify-start wide:gap-4 wide:px-3 @container relative mx-auto flex w-full max-w-[45rem] flex-wrap"
