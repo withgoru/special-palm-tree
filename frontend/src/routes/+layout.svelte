@@ -10,6 +10,7 @@
 	import { adding } from '#lib/adding.svelte.js';
 	import { pageView, startAnalytics } from '#lib/analytics.svelte.js';
 	import ConsentBanner from '#lib/components/ConsentBanner.svelte';
+	import Footer from '#lib/components/Footer.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { takeFocus } from '#lib/focus.js';
 	import Warning from '~icons/iconoir/warning-triangle';
@@ -150,4 +151,5 @@
 			{@render children()}
 		{/if}
 	</main>
+	<Footer />
 </div>
