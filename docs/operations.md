@@ -84,7 +84,7 @@ VM 안에서:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-sudo git clone https://github.com/withgoru/special-palm-tree.git /root/spt-src
+sudo git clone https://github.com/withgoru/snagfeed.git /root/spt-src
 sudo bash /root/spt-src/deploy/install.sh   # 설정 파일을 만들고 멈춘다
 sudo nano /etc/spt/app.env                  # SERVICE_DOMAIN=DOMAIN
 sudo nano /etc/spt/backup.env               # BACKUP_BUCKET=BUCKET

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-REPO = "withgoru/special-palm-tree"
+REPO = "withgoru/snagfeed"
 CLONE_URL = f"https://github.com/{REPO}.git"
 CHECKS_URL = (
     f"https://api.github.com/repos/{REPO}/commits/{{sha}}/check-runs?per_page=100"
