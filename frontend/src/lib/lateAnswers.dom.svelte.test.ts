@@ -207,6 +207,15 @@ describe('the addresses of the Reader', () => {
 		await settle();
 	};
 
+	it('has the keep icon of a link just left of its trash icon', async () => {
+		await open();
+
+		const keep = button('Keep in Reader: Link 2');
+
+		expect(keep.textContent?.trim()).toBe('');
+		expect(keep.nextElementSibling).toBe(button('Delete: Link 2'));
+	});
+
 	it.each([
 		[200, 'Deleted.'],
 		[500, FAILED]
