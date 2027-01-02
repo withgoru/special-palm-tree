@@ -386,7 +386,7 @@
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
 	<div class="-mr-3 ml-auto flex">
-		<Refresh onrefresh={() => load(true)} />
+		<Refresh onrefresh={() => load(true)} paused={confirming || confirmingDelete} />
 		{#if list && !firstStart && (list.unread ?? 0) > 0}
 			<Button
 				bind:ref={markButton}

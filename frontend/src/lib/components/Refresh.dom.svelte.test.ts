@@ -13,10 +13,10 @@ afterEach(async () => {
 	vi.clearAllMocks();
 });
 
-function show(standalone: boolean | undefined) {
+function show(standalone: boolean | undefined, paused = false) {
 	Object.defineProperty(navigator, 'standalone', { value: standalone, configurable: true });
 	onrefresh.mockResolvedValue(true);
-	component = mount(Refresh, { target: document.body, props: { onrefresh } });
+	component = mount(Refresh, { target: document.body, props: { onrefresh, paused } });
 	flushSync();
 }
 
@@ -106,5 +106,46 @@ describe('Refresh', () => {
 		flushSync();
 
 		expect(document.body.textContent).toContain('Could not refresh.');
+	});
+
+	it('rests while a dialog or an editor is open', async () => {
+		show(true, true);
+
+		drag([100, 300]);
+		document.querySelector('button')!.click();
+		await settle();
+
+		expect(onrefresh).not.toHaveBeenCalled();
+		expect(document.querySelector('button')!.getAttribute('aria-disabled')).toBe('true');
+	});
+
+	it('ignores a pull on a zoomed page', () => {
+		show(true);
+		vi.stubGlobal('visualViewport', { scale: 2 });
+
+		drag([100, 300]);
+		vi.unstubAllGlobals();
+
+		expect(onrefresh).not.toHaveBeenCalled();
+	});
+
+	it('says what letting go will do after a failure too, which goes away by itself', async () => {
+		vi.useFakeTimers();
+		show(true);
+		onrefresh.mockResolvedValue(false);
+		document.querySelector('button')!.click();
+		await vi.advanceTimersByTimeAsync(0);
+		flushSync();
+		expect(document.body.textContent).toContain('Could not refresh.');
+
+		touch('touchstart', [[100, 100]]);
+		touch('touchmove', [[100, 190]]);
+		expect(document.body.textContent).toContain('Release to refresh');
+		touch('touchcancel', []);
+		await vi.advanceTimersByTimeAsync(4000);
+		flushSync();
+
+		expect(document.body.textContent).not.toContain('Could not refresh.');
+		vi.useRealTimers();
 	});
 });

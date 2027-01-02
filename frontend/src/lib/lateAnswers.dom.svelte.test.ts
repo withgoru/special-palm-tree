@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReaderLinks from '#lib/components/ReaderLinks.svelte';
 import type { Change } from '#lib/reader/store.js';
 import Links from '../routes/links/+page.svelte';
+import Posts from '../routes/posts/+page.svelte';
 
 const FAILED = 'Please try again in a moment.';
 const listeners = new Set<(change: Change) => void>();
@@ -241,5 +242,52 @@ describe('the addresses of the Reader', () => {
 
 		expect(titles()).toEqual(['Link 9']);
 		expect(text()).not.toContain('Deleted.');
+	});
+});
+
+describe.each([
+	['links', Links],
+	['posts', Posts]
+] as const)('refreshing the %s screen in the home screen app', (_, Screen) => {
+	beforeEach(() => {
+		Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+	});
+	afterEach(() => void Reflect.deleteProperty(navigator, 'standalone'));
+
+	it('keeps the list on screen and says when reading it again failed', async () => {
+		let held: ((reply: Response) => void) | undefined;
+		let hold = false;
+		vi.stubGlobal('fetch', async (path: string) => {
+			if (path.startsWith('/api/feeds')) return json({ feeds: [] });
+			if (hold) return new Promise<Response>((reply) => (held = reply));
+			return json({ items: links, next_cursor: null, time: 10, unread: 2, has_saved: true });
+		});
+		mounted = mount(Screen, { target: document.body, props: {} });
+		await settle();
+		hold = true;
+
+		await press(button('Refresh'));
+		expect(titles()).toEqual(['Link 2', 'Link 1']);
+		held!(json({ error: 'broken' }, 503));
+		await settle();
+
+		expect(titles()).toEqual(['Link 2', 'Link 1']);
+		expect(text()).toContain('Could not refresh.');
+	});
+
+	it('rests while "read all" is being confirmed', async () => {
+		let reads = 0;
+		vi.stubGlobal('fetch', async (path: string) => {
+			if (path.startsWith('/api/feeds')) return json({ feeds: [] });
+			reads++;
+			return json({ items: links, next_cursor: null, time: 10, unread: 2, has_saved: true });
+		});
+		mounted = mount(Screen, { target: document.body, props: {} });
+		await settle();
+
+		await press(button('Mark all read'));
+		await press(button('Refresh'));
+
+		expect(reads).toBe(1);
 	});
 });

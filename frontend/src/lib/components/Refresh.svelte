@@ -8,24 +8,36 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	/** False when what is on screen could not be brought up to date. */
-	let { onrefresh }: { onrefresh: () => Promise<boolean> } = $props();
+	let {
+		onrefresh,
+		paused = false
+	}: {
+		/** False when what is on screen could not be brought up to date. */
+		onrefresh: () => Promise<boolean>;
+		/** While a dialog or an editor is open: a new list would change it under the reader. */
+		paused?: boolean;
+	} = $props();
 
 	/** How far the finger has to move down, in CSS pixels. */
 	const PULL = 80;
+	/** A failure is said over the page's title, so not for long. */
+	const SHOWN_MS = 4000;
 
 	let installed = $state(false);
 	let pulled = $state(0);
 	let busy = $state(false);
 	let failed = $state(false);
 	let start: { x: number; y: number } | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	async function refresh() {
-		if (busy) return;
+		if (busy || paused) return;
 		busy = true;
 		failed = false;
+		clearTimeout(timer);
 		failed = !(await onrefresh());
 		busy = false;
+		if (failed) timer = setTimeout(() => (failed = false), SHOWN_MS);
 	}
 
 	function cancel() {
@@ -37,8 +49,10 @@
 		cancel();
 		// Only a single finger, on the page itself, that is scrolled to its top.
 		const target = event.target as Element;
-		if (event.touches.length !== 1 || window.scrollY > 0 || busy) return;
-		if (target.closest?.('input, textarea, select, [role="dialog"], [role="alertdialog"]')) return;
+		if (event.touches.length !== 1 || busy || paused) return;
+		// Zoomed in, the top of the page can be far from what is seen.
+		if (window.scrollY > 0 || (window.visualViewport?.scale ?? 1) > 1.01) return;
+		if (target.closest?.('input, textarea, select')) return;
 		const { clientX: x, clientY: y } = event.touches[0];
 		start = { x, y };
 	}
@@ -72,6 +86,7 @@
 			window.removeEventListener('touchmove', touchmove);
 			window.removeEventListener('touchend', touchend);
 			window.removeEventListener('touchcancel', cancel);
+			clearTimeout(timer);
 		};
 	});
 </script>
@@ -83,7 +98,7 @@
 		class="min-h-11 min-w-11"
 		aria-label={m.refresh()}
 		title={m.refresh()}
-		aria-disabled={busy}
+		aria-disabled={busy || paused}
 		onclick={refresh}
 	>
 		<RefreshIcon class={['size-5', busy && 'motion-safe:animate-spin']} aria-hidden="true" />
@@ -98,12 +113,12 @@
 		>
 			{#if busy}
 				{m.refreshing()}
-			{:else if failed}
-				<span class="text-destructive">{m.refresh_failed()}</span>
 			{:else if pulled >= PULL}
 				{m.refresh_release()}
 			{:else if pulled > 10}
 				{m.refresh_pull()}
+			{:else if failed}
+				<span class="text-destructive">{m.refresh_failed()}</span>
 			{/if}
 		</p>
 	</div>
