@@ -14,7 +14,8 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/reader') }
 
 describe('pages', () => {
 	it.each<[string, Component, string]>([
-		['/', Landing, 'Snagfeed'],
+		// The landing page's heading is the logo, named by its text alternative.
+		['/', Landing, '[\\s\\S]*<img[^>]*alt="Snagfeed"[\\s\\S]*'],
 		['/posts', Items, 'Posts'],
 		['/links', Links, 'Links'],
 		['/feeds', Feeds, 'Feeds'],
