@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} · special-palm-tree</title>
+	<title>{title} · Snagfeed</title>
 </svelte:head>
 
 <h1>{title}</h1>

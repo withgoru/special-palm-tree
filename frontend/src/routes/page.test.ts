@@ -14,7 +14,7 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/reader') }
 
 describe('pages', () => {
 	it.each<[string, Component, string]>([
-		['/', Landing, 'special-palm-tree'],
+		['/', Landing, 'Snagfeed'],
 		['/posts', Items, 'Posts'],
 		['/links', Links, 'Links'],
 		['/feeds', Feeds, 'Feeds'],

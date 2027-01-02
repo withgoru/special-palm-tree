@@ -29,8 +29,8 @@ def last4(url: str) -> str:
 def check_message(locale: Locale) -> bytes:
     """The body of the test send. It pings nobody."""
     content = (
-        "special-palm-tree 연결을 확인했습니다. 새 글이 이 채널로 옵니다."
+        "Snagfeed 연결을 확인했습니다. 새 글이 이 채널로 옵니다."
         if locale == "ko"
-        else "special-palm-tree is connected. New posts will arrive in this channel."
+        else "Snagfeed is connected. New posts will arrive in this channel."
     )
     return json.dumps({"content": content, "allowed_mentions": {"parse": []}}).encode()

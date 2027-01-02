@@ -112,7 +112,7 @@
 		const file = new Blob([writeOpml(feeds ?? [])], { type: 'text/x-opml' });
 		const link = document.createElement('a');
 		link.href = URL.createObjectURL(file);
-		link.download = 'special-palm-tree.opml';
+		link.download = 'snagfeed.opml';
 		document.body.append(link);
 		link.click();
 		link.remove();
@@ -280,7 +280,7 @@
 </script>
 
 <svelte:head>
-	<title>{m.nav_feeds()} · special-palm-tree</title>
+	<title>{m.nav_feeds()} · Snagfeed</title>
 </svelte:head>
 
 <div class="flex flex-wrap items-center justify-between gap-2">

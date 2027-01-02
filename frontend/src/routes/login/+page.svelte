@@ -158,7 +158,7 @@
 </script>
 
 <svelte:head>
-	<title>{step === 'closed' ? m.closed_title() : m.login_title()} · special-palm-tree</title>
+	<title>{step === 'closed' ? m.closed_title() : m.login_title()} · Snagfeed</title>
 </svelte:head>
 
 {#snippet failure()}

@@ -25,7 +25,7 @@ CONNECT_SECONDS = 4.0
 LOOKUP_SECONDS = 2.0
 
 _HEADERS = [
-    ("User-Agent", "special-palm-tree"),
+    ("User-Agent", "Snagfeed"),
     # Compressed bodies are refused, so the size cap counts decompressed bytes.
     ("Accept-Encoding", "identity"),
 ]
