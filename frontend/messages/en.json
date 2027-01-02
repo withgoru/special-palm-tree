@@ -376,5 +376,6 @@
 	"invite_joined": "Signed up",
 	"invite_waiting": "Not yet",
 	"invite_remove": "Remove",
-	"invite_remove_of": "Remove the invite of {email}"
+	"invite_remove_of": "Remove the invite of {email}",
+	"invite_kept": "They have signed up, so the invite stays."
 }

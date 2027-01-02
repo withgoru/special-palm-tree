@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_account_api import signed_in
-from test_auth_api import World
+from test_auth_api import World, ask, check
 
 from adapters.config import load_settings
 from api.app import create_app
@@ -96,3 +96,30 @@ def test_the_setting_is_normalized() -> None:
     assert load_settings({"OWNER_EMAIL": " Owner@Example.com "}).owner_email == OWNER
     assert load_settings({"OWNER_EMAIL": "nonsense"}).owner_email == ""
     assert OWNER not in repr(load_settings({"OWNER_EMAIL": OWNER}))
+
+
+def test_an_invite_that_was_used_stays(world: World) -> None:
+    owned(world)
+    owner = signed_in(world, OWNER, "203.0.113.1")
+    call(owner, "POST", OTHER)
+    # Signs up after the Owner's list was read.
+    signed_in(world, OTHER, "203.0.113.2")
+
+    body = call(owner, "DELETE", OTHER).json()
+
+    assert {"email": OTHER, "joined": True} in body["invites"]
+    assert world.sql("SELECT 1 FROM invites WHERE email = ?", OTHER)
+
+
+def test_a_removed_invite_refuses_the_code_already_sent(world: World) -> None:
+    owned(world)
+    owner = signed_in(world, OWNER, "203.0.113.1")
+    call(owner, "POST", OTHER)
+    client = world.client("203.0.113.2")
+    ask(client, OTHER)
+    code = world.mails[-1]["code"]
+
+    call(owner, "DELETE", OTHER)
+
+    assert check(client, code, OTHER).status_code == 400
+    assert world.sql("SELECT 1 FROM users WHERE email = ?", OTHER) == []

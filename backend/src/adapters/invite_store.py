@@ -38,7 +38,16 @@ def add_invite(con: sqlite3.Connection, email: str, now: int) -> bool:
 
 
 def remove_invite(con: sqlite3.Connection, email: str) -> None:
+    """Take back an invite that has not been used.
+
+    One with an account stays: removing it would not stop the account, and the list
+    that comes back shows that it signed up.
+    """
     # Someone else's address: it does not linger in free pages and later backups.
     con.execute("PRAGMA secure_delete = ON")
     with write(con):
-        con.execute("DELETE FROM invites WHERE email = ?", (email,))
+        con.execute(
+            "DELETE FROM invites WHERE email = ? "
+            "AND NOT EXISTS (SELECT 1 FROM users WHERE users.email = invites.email)",
+            (email,),
+        )

@@ -376,5 +376,6 @@
 	"invite_joined": "가입함",
 	"invite_waiting": "가입 전",
 	"invite_remove": "빼기",
-	"invite_remove_of": "{email} 초대 빼기"
+	"invite_remove_of": "{email} 초대 빼기",
+	"invite_kept": "이미 가입해서 뺄 수 없습니다."
 }

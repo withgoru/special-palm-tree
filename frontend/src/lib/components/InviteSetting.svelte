@@ -50,17 +50,26 @@
 		takeFocus(input, form);
 	}
 
-	async function remove(address: string) {
+	async function remove(address: string, event: Event) {
+		const button = event.currentTarget as HTMLElement;
 		if (busy) return;
 		busy = true;
 		problem = '';
 		notice = '';
 		const result = await removeInvite(fetch, address);
 		busy = false;
-		if (!result.ok) return failed(result.error);
+		if (!result.ok) {
+			failed(result.error);
+			// The button lost the focus while it was disabled.
+			await tick();
+			takeFocus(button, button);
+			return;
+		}
 		list = result.data;
-		notice = m.invite_removed();
-		// The button is gone with its row.
+		// Still listed: they signed up meanwhile, and the server keeps such an invite.
+		if (list.invites.some((invite) => invite.email === address)) problem = m.invite_kept();
+		else notice = m.invite_removed();
+		// The button is gone, with its row or because they signed up.
 		await tick();
 		input?.focus();
 	}
@@ -92,6 +101,7 @@
 					required
 					readonly={busy}
 					aria-invalid={problem === m.invite_invalid()}
+					aria-describedby={problem === m.invite_invalid() ? 'invite-problem' : undefined}
 					oninput={() => (problem = '')}
 				/>
 				<Button type="submit" class="min-h-11 max-w-full whitespace-normal" disabled={busy}>
@@ -102,7 +112,7 @@
 		<p class="text-muted-foreground mt-1 text-sm" role="status">{notice}</p>
 		<div aria-live="polite">
 			{#if problem}
-				<p class="text-destructive text-sm">{problem}</p>
+				<p id="invite-problem" class="text-destructive text-sm">{problem}</p>
 			{/if}
 		</div>
 
@@ -123,7 +133,7 @@
 								class="text-destructive min-h-11"
 								aria-label={m.invite_remove_of({ email: invite.email })}
 								disabled={busy}
-								onclick={() => remove(invite.email)}
+								onclick={(event: MouseEvent) => remove(invite.email, event)}
 							>
 								{m.invite_remove()}
 							</Button>

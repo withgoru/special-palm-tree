@@ -88,4 +88,30 @@ describe('InviteSetting', () => {
 		expect(document.querySelector('input')!.value).toBe('nonsense');
 		expect(goto).not.toHaveBeenCalled();
 	});
+
+	it('says that an invite stays when they signed up meanwhile', async () => {
+		await show(json(list(friend, me)));
+		answers.push(json(list({ ...friend, joined: true }, me)));
+
+		document.querySelector<HTMLButtonElement>('li button')!.click();
+		await settle();
+		flushSync();
+
+		expect(document.body.textContent).toContain('They have signed up, so the invite stays.');
+		expect(document.body.textContent).not.toContain('Invite removed.');
+		expect(document.activeElement).toBe(document.querySelector('input'));
+	});
+
+	it('returns to the button when removing fails', async () => {
+		await show(json(list(friend, me)));
+		answers.push(json({ error: 'unavailable' }, 503));
+		const button = document.querySelector<HTMLButtonElement>('li button')!;
+		button.focus();
+
+		button.click();
+		await settle();
+		flushSync();
+
+		expect(document.activeElement).toBe(button);
+	});
 });
