@@ -388,6 +388,8 @@ sudo bash /root/spt-src/deploy/install.sh
 
 응답 헤더 `X-Robots-Tag: noindex`(검색에 노출하지 않음, 공개 때 소개 페이지만 푼다)는 `curl -sI https://DOMAIN/`로 확인한다.
 
+`Strict-Transport-Security: max-age=604800`(브라우저가 일주일 동안 이 주소에 HTTPS로만 접속)도 같은 명령으로 확인한다. 이 헤더가 있는 동안 브라우저는 인증서 오류를 건너뛸 수 없으므로, 문제가 없으면 나중에 `max-age`를 늘린다(예: 1년 `31536000`). 되돌릴 때는 줄을 지우지 말고 `max-age=0`으로 바꿔 반영한다. 이미 받은 브라우저는 다시 접속해 0을 받아야 풀리고, 그 전에는 남은 기간 동안 유지된다.
+
 백업 코드(`backup.py`)가 바뀌었으면 다음 예약 시각을 기다리지 말고 `sudo systemctl start spt-backup`을 실행하고 `journalctl -u spt-backup -e`에서 `backup status=ok`를 확인한다.
 
 Node와 uv의 버전·체크섬은 `install.sh`에 고정되어 있고 자동 업데이트되지 않는다. 보안 릴리스가 나오면 값을 바꾸는 PR을 올리고 위처럼 다시 설치한다. Python 패치 버전도 자동으로 오르지 않는다. Debian과 Caddy 패키지는 `unattended-upgrades`가 올리고 필요하면 04:00(KST)에 재부팅한다.

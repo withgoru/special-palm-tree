@@ -23,6 +23,9 @@
 	encode zstd gzip
 	# Not listed by search engines until the public launch (issue #66).
 	header X-Robots-Tag noindex
+	# From then on the browser uses only HTTPS for this host (issue #117). One week to
+	# start with; no includeSubDomains or preload, which would reach other hosts.
+	header Strict-Transport-Security "max-age=604800"
 
 	@api path /api /api/* /health
 	handle @api {
