@@ -1,4 +1,4 @@
-<!-- How to build the Shortcut by hand. The names of the Shortcuts app are unverified. -->
+<!-- How to build the Shortcut by hand. Checked once on an English iPhone (docs/operations.md). -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
