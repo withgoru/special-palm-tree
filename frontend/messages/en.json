@@ -361,5 +361,20 @@
 	"reader_links_failed": "The saved addresses could not be loaded.",
 	"reader_tabs_label": "Reader views",
 	"reader_tab_addresses": "Addresses",
-	"reader_tab_offline": "Offline ready"
+	"reader_tab_offline": "Offline ready",
+	"invite_title": "Invites",
+	"invite_count": "{count} of {max} accounts",
+	"invite_full": "All accounts are taken. Invited people cannot sign up.",
+	"invite_email_label": "Email address to invite",
+	"invite_add": "Invite",
+	"invite_invalid": "Check the email address.",
+	"invite_added": "Invited.",
+	"invite_already": "That address is already invited.",
+	"invite_removed": "Invite removed.",
+	"invite_tell": "No invitation is mailed. Send them the service’s address yourself.",
+	"invite_copy_address": "Copy the address",
+	"invite_joined": "Signed up",
+	"invite_waiting": "Not yet",
+	"invite_remove": "Remove",
+	"invite_remove_of": "Remove the invite of {email}"
 }

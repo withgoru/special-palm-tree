@@ -136,7 +136,7 @@ sudo bash /root/spt-src/deploy/install.sh   # 설치
 
    `AUTH_SECRET`을 바꾸면 보낸 코드는 못 쓰고 발송 제한 계산이 처음부터 시작한다. 로그인한 세션은 유지된다. 기기에 저장한 Reader 글은 다음 접속 때 지워진다(계정을 구분하는 값이 바뀐다).
 
-4. **초대:** 관리자 화면은 없다. VM에서 DB를 열어 주소를 소문자로 넣는다. 초대 메일은 가지 않으므로 서비스 주소는 직접 알려준다. Owner 자신의 주소도 넣어야 첫 로그인이 된다.
+4. **초대:** 처음 한 번은 VM에서 DB를 열어 Owner 자신의 주소를 소문자로 넣는다(그래야 첫 로그인이 된다). 그다음부터는 설정 화면의 "초대"를 쓴다. 이 목록을 보려면 `app.env`에 `OWNER_EMAIL=내 로그인 주소`를 넣고 `sudo systemctl restart spt-api`를 실행한다(예전에 설치한 VM의 파일에는 이 줄이 없으니 직접 더한다). 초대 메일은 가지 않으므로 서비스 주소는 직접 알려준다. 주소는 repo·issue에 적지 않는다.
 
    ```bash
    sudo -u spt-app sqlite3 /var/lib/spt/app.db
@@ -516,6 +516,7 @@ VM을 잃었으면 첫 배포 4·7단계와 "로그 보관 기간"으로 새로 
 | `AUTH_SECRET` | 없음 | 코드·주소·IP의 HMAC 키(32자 이상) |
 | `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` | 없음 | 외부 서비스 키 |
 | `WEBHOOK_KEY` | 없음 | webhook 암호화 키(16진수 64자). 없으면 webhook을 저장할 수 없다 |
+| `OWNER_EMAIL` | 없음 | 이 주소로 로그인한 계정에만 초대 목록이 보인다. 없으면 아무에게도 안 보인다 |
 | `SHORTCUT_URL` | 없음 | 만들어 둔 아이폰 단축어의 iCloud 공유 링크(`https://www.icloud.com/shortcuts/…`만). 없거나 모양이 다르면 화면에 링크가 없다 |
 
 로컬에서 화면으로 로그인하려면 `frontend/.env.example`을 `.env`로 복사하고(Cloudflare 시험용 site key), API의 `AUTH_SECRET`에는 임의의 32자 이상 값, `MAIL_CONSOLE=1`, `TURNSTILE_SECRET_KEY`에 Cloudflare가 공개한 시험용 키를 넣는다(인증을 우회하지 않으며 siteverify는 실제로 호출한다).

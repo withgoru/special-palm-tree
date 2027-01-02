@@ -361,5 +361,20 @@
 	"reader_links_failed": "저장한 주소를 불러오지 못했습니다.",
 	"reader_tabs_label": "Reader 보기",
 	"reader_tab_addresses": "주소",
-	"reader_tab_offline": "오프라인 읽기"
+	"reader_tab_offline": "오프라인 읽기",
+	"invite_title": "초대",
+	"invite_count": "가입한 계정 {count} / {max}",
+	"invite_full": "계정이 가득 찼습니다. 초대해도 가입할 수 없습니다.",
+	"invite_email_label": "초대할 메일 주소",
+	"invite_add": "초대하기",
+	"invite_invalid": "메일 주소를 확인해 주세요.",
+	"invite_added": "초대했습니다.",
+	"invite_already": "이미 초대한 주소입니다.",
+	"invite_removed": "초대를 뺐습니다.",
+	"invite_tell": "초대 메일은 가지 않습니다. 서비스 주소를 직접 알려 주세요.",
+	"invite_copy_address": "서비스 주소 복사",
+	"invite_joined": "가입함",
+	"invite_waiting": "가입 전",
+	"invite_remove": "빼기",
+	"invite_remove_of": "{email} 초대 빼기"
 }
