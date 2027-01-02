@@ -9,6 +9,7 @@
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import { takeFocus } from '#lib/focus.js';
 	import SaveKeySetting from '#lib/components/SaveKeySetting.svelte';
+	import InviteSetting from '#lib/components/InviteSetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
 	import ReminderSetting from '#lib/components/ReminderSetting.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -352,6 +353,8 @@
 		<p class="text-muted-foreground mt-2 text-sm">{m.privacy_analytics()}</p>
 	</section>
 {/if}
+
+<InviteSetting />
 
 <section aria-labelledby="account-heading" class="mt-8">
 	<h2 id="account-heading" class="font-heading font-bold">{m.account_heading()}</h2>

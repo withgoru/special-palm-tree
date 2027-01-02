@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.auth import normalize_email
+
 _BACKEND = Path(__file__).resolve().parents[2]
 # A shorter HMAC secret is treated as unset.
 MIN_AUTH_SECRET = 32
@@ -29,6 +31,8 @@ class Settings:
     gtm_id: str = ""
     # The Owner's ready-made Shortcut (docs/operations.md). Empty: no link is shown.
     shortcut_url: str = ""
+    # The account that sees the invite list (api/invites.py). Empty: nobody does.
+    owner_email: str = field(default="", repr=False)
     auth_secret: str = field(default="", repr=False)
     resend_api_key: str = field(default="", repr=False)
     turnstile_secret: str = field(default="", repr=False)
@@ -51,6 +55,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         mail_console=env.get("MAIL_CONSOLE") == "1" and not service_domain,
         gtm_id=gtm_id if _GTM_ID.fullmatch(gtm_id) else "",
         shortcut_url=shortcut_url if _SHORTCUT_URL.fullmatch(shortcut_url) else "",
+        owner_email=normalize_email(env.get("OWNER_EMAIL", "")) or "",
         auth_secret=auth_secret if len(auth_secret) >= MIN_AUTH_SECRET else "",
         resend_api_key=env.get("RESEND_API_KEY", ""),
         turnstile_secret=env.get("TURNSTILE_SECRET_KEY", ""),
