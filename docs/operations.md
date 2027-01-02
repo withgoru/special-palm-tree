@@ -249,23 +249,23 @@ site key는 비밀이 아니지만(화면에 그대로 들어간다) 값을 repo
 
 Owner 2주 사용 뒤, 다른 사람을 초대하기 전에 한 번 확인한다(issue #29, prd.md 3절).
 
-**전송 지연:** VM에서 실행한다. 최근 14일에 보낸 피드 글 중 발행 후 35분 안에 도착한 비율(목표 90% 이상)과 90번째 값(분), 전송 실패 건수가 나온다. 첫 수집분, 구독 직후의 최근 글, 발행 시각이 없는 글, 링크는 뺀다. 다시 켠 피드는 켠 뒤의 글만 센다. 해지한 구독의 글은 빠진다.
+**전송 지연:** VM에서 실행한다. 최근 14일에 보낸 피드 글 중 서버가 받은 뒤 5분 안에 보낸 비율(목표 90% 이상)과 90번째 백분위수(분), 전송 실패 건수(전체 기간, 링크 포함)가 나온다. 비율에서는 첫 수집분, 구독 직후의 최근 글, 링크를 뺀다. 다시 켠 피드는 켠 뒤의 글만 센다. 해지한 구독의 글은 빠진다. 피드를 30분마다 확인하는지는 이 SQL로 알 수 없다(수집이 멈추면 외부 감시가 알린다).
 
 ```bash
 sudo -u spt-app sqlite3 -readonly /var/lib/spt/app.db <<'SQL'
 WITH d AS (
-  SELECT (dv.sent_at - i.published_at) / 60.0 AS minutes
+  SELECT (dv.sent_at - i.created_at) / 60.0 AS minutes
   FROM deliveries dv
   JOIN items i ON i.id = dv.item_id
   JOIN feeds f ON f.id = i.feed_id
   JOIN subscriptions s ON s.user_id = dv.user_id AND s.feed_id = i.feed_id
-  WHERE dv.status = 'sent' AND i.published_at IS NOT NULL
+  WHERE dv.status = 'sent'
     AND i.created_at > f.initialized_at + 60
     AND i.created_at > s.created_at + 60
     AND dv.sent_at >= unixepoch() - 14 * 86400
 )
 SELECT count(*) AS sent,
-  round(100.0 * sum(minutes <= 35) / count(*), 1) AS within_35_percent,
+  round(100.0 * sum(minutes <= 5) / count(*), 1) AS within_5_percent,
   round((SELECT minutes FROM d ORDER BY minutes
          LIMIT 1 OFFSET (SELECT (count(*) * 9 + 9) / 10 - 1 FROM d)), 1) AS p90_minutes
 FROM d;
