@@ -25,13 +25,17 @@ RSS 새 글과 나중에 볼 링크를 한곳에 모으고 Discord로 받아 보
 
 필요한 것: [uv](https://docs.astral.sh/uv/), Node.js 22.19 이상.
 
+처음 한 번, 준비하고 키를 만들어 둡니다. `backend/data/`는 git에 올라가지 않습니다. 키를 다시 만들면 저장한 webhook을 읽을 수 없으니 파일을 그대로 씁니다.
+
+```bash
+cd backend && uv sync --locked && uv run python src/migrate.py   # SQLite: backend/data/app.db
+[ -f data/local.env ] || printf 'AUTH_SECRET=%s\nWEBHOOK_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > data/local.env
+```
+
 터미널 1, API:
 
 ```bash
-cd backend && uv sync --locked
-uv run python src/migrate.py   # SQLite: backend/data/app.db
-export AUTH_SECRET=$(openssl rand -hex 32)
-export WEBHOOK_KEY=$(openssl rand -hex 32)
+cd backend && set -a && . data/local.env && set +a
 export TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA   # Cloudflare 공개 시험용 키
 MAIL_CONSOLE=1 uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 8000
 ```
@@ -42,16 +46,16 @@ MAIL_CONSOLE=1 uv run uvicorn --app-dir src api.app:app --host 127.0.0.1 --port 
 cd frontend && cp .env.example .env && npm ci && npm run dev
 ```
 
-로그인하려면 내 메일 주소를 한 번 초대합니다. 로그인 코드는 메일 대신 터미널 1에 출력됩니다.
+로그인하려면 내 메일 주소를 한 번 초대합니다(소문자로 적습니다). 로그인 코드는 메일 대신 터미널 1에 출력됩니다.
 
 ```bash
 cd backend && uv run python -c "import sqlite3; c = sqlite3.connect('data/app.db'); c.execute('INSERT INTO invites (email) VALUES (?)', ('me@example.com',)); c.commit()"
 ```
 
-피드 수집, 링크 제목 채우기, Discord 전송은 주기 작업이 합니다. 로컬에서는 필요할 때 한 번씩 실행합니다.
+피드 수집, 링크 제목 채우기, Discord 전송은 주기 작업이 합니다. 로컬에서는 필요할 때 한 번씩, API와 같은 키로 실행합니다.
 
 ```bash
-cd backend && uv run python src/job.py
+cd backend && set -a && . data/local.env && set +a && uv run python src/job.py
 ```
 
 ## 검사
