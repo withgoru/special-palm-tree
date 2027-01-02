@@ -77,6 +77,8 @@
 	const removing: number[] = [];
 	// The link whose memo and date are open.
 	let editing = $state<number>();
+	// Its row can be gone while its number stays.
+	const editorOpen = $derived(list?.items.some((item) => item.id === editing) ?? false);
 
 	const keeper = new Keeper(() => data?.account);
 
@@ -452,7 +454,7 @@
 	<div class="-mr-3 ml-auto flex">
 		<Refresh
 			onrefresh={() => load(true)}
-			paused={editing !== undefined || confirming || confirmingDelete}
+			paused={editorOpen || confirming || confirmingDelete}
 		/>
 		{#if (list?.unread ?? 0) > 0}
 			<Button

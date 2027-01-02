@@ -291,3 +291,34 @@ describe.each([
 		expect(reads).toBe(1);
 	});
 });
+
+describe('refreshing while a link is being edited', () => {
+	afterEach(() => void Reflect.deleteProperty(navigator, 'standalone'));
+
+	it('rests while the editor is open, and works again once its row is gone', async () => {
+		Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+		let reads = 0;
+		let rows = [link(2), link(1)];
+		vi.stubGlobal('fetch', async (_: string, init?: RequestInit) => {
+			if (init?.method === 'DELETE') {
+				rows = [link(1)];
+				return json({});
+			}
+			reads++;
+			const remind = { connected: true, waiting: false, time: '08:30' };
+			return json({ items: rows, next_cursor: null, time: 10, unread: 2, has_saved: true, remind });
+		});
+		mounted = mount(Links, { target: document.body, props: {} });
+		await settle();
+		await press(button('Edit memo and reminder: Link 2'));
+
+		await press(button('Refresh'));
+		expect(reads).toBe(1);
+
+		await press(button(/^Delete.*Link 2/));
+		await confirm();
+		await press(button('Refresh'));
+
+		expect(reads).toBe(2);
+	});
+});
