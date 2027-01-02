@@ -68,7 +68,7 @@
 
 <a
 	href="#main"
-	class="bg-card text-foreground sr-only z-20 rounded-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-2"
+	class="bg-card text-foreground sr-only z-30 rounded-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-2"
 >
 	{m.skip_to_content()}
 </a>
@@ -100,7 +100,7 @@
 	{#if !bare}
 		<nav
 			aria-label={m.nav_label()}
-			class="bg-background wide:static wide:order-none sticky bottom-0 z-10 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
+			class="bg-background wide:static wide:order-none sticky bottom-0 z-20 order-2 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] wide:pb-0"
 		>
 			<ul
 				class="wide:justify-start wide:gap-4 wide:px-3 @container relative mx-auto flex w-full max-w-[45rem] flex-wrap"

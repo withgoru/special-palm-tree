@@ -77,6 +77,7 @@
 				bind:value={time}
 				id="remind-time"
 				type="time"
+				class="w-40 max-w-full"
 				required
 				oninput={() => (notice = '')}
 			/>
