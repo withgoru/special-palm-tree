@@ -10,6 +10,7 @@
 	import AddingRows from '#lib/components/AddingRows.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
+	import Refresh from '#lib/components/Refresh.svelte';
 	import LinkEditor from '#lib/components/LinkEditor.svelte';
 	import UrlForm from '#lib/components/UrlForm.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -96,8 +97,8 @@
 
 	const read = (cursor?: string) => listItems(fetch, 'links', undefined, cursor, tab === 'unread');
 
-	/** Reads the first page. quiet: the list stays on screen meanwhile. */
-	async function load(quiet = false) {
+	/** Reads the first page. quiet: the list stays on screen meanwhile. False if that failed. */
+	async function load(quiet = false): Promise<boolean> {
 		const seen = ++generation;
 		if (!quiet) {
 			list = undefined;
@@ -111,12 +112,16 @@
 		reading++;
 		const result = await read();
 		reading--;
-		if (seen !== generation) return;
+		if (seen !== generation) return true;
 		now = Date.now();
 		if (result.ok) {
 			list = result.data;
 			failed = false;
-		} else if (!signedOut(result.error) && !list) failed = true;
+		} else if (!signedOut(result.error)) {
+			if (!list) failed = true;
+			return false;
+		}
+		return true;
 	}
 
 	/** Signed out or another account, in another tab: nothing of the one before stays. */
@@ -444,8 +449,9 @@
 
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
-	{#if (list?.unread ?? 0) > 0}
-		<div class="-mr-3 ml-auto flex">
+	<div class="-mr-3 ml-auto flex">
+		<Refresh onrefresh={() => load(true)} />
+		{#if (list?.unread ?? 0) > 0}
 			<Button
 				bind:ref={markButton}
 				variant="ghost"
@@ -457,8 +463,8 @@
 			>
 				<DoubleCheck class="size-5" aria-hidden="true" />
 			</Button>
-		</div>
-	{/if}
+		{/if}
+	</div>
 </div>
 
 <UrlForm

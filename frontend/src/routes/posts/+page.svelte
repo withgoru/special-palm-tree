@@ -6,6 +6,7 @@
 	import { track } from '#lib/analytics.svelte.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ItemRow from '#lib/components/ItemRow.svelte';
+	import Refresh from '#lib/components/Refresh.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { type Feed, listFeeds, problemText } from '#lib/feeds.js';
@@ -111,8 +112,11 @@
 		return true;
 	}
 
-	/** Reads the feeds and the first page. quiet: the list stays on screen meanwhile. */
-	async function load(quiet = false) {
+	/**
+	 * Reads the feeds and the first page. quiet: the list stays on screen meanwhile. False if
+	 * that failed.
+	 */
+	async function load(quiet = false): Promise<boolean> {
 		const seen = ++generation;
 		if (!quiet) {
 			list = undefined;
@@ -126,7 +130,7 @@
 			listFeeds(fetch),
 			listItems(fetch, filter, feedId)
 		]);
-		if (seen !== generation) return;
+		if (seen !== generation) return true;
 		now = Date.now();
 		if (subscribed.ok) feeds = subscribed.data.feeds;
 		// The chosen feed was unsubscribed elsewhere.
@@ -136,10 +140,13 @@
 		}
 		if (!subscribed.ok || !items.ok) {
 			const error = !subscribed.ok ? subscribed.error : !items.ok ? items.error : '';
-			if (!signedOut(error) && !list) failed = true;
-			return;
+			if (signedOut(error)) return true;
+			if (!list) failed = true;
+			return false;
 		}
 		list = items.data;
+		failed = false;
+		return true;
 	}
 
 	onMount(() => {
@@ -378,8 +385,9 @@
 
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h1 bind:this={heading} tabindex="-1">{title}</h1>
-	{#if list && !firstStart && (list.unread ?? 0) > 0}
-		<div class="-mr-3 ml-auto flex">
+	<div class="-mr-3 ml-auto flex">
+		<Refresh onrefresh={() => load(true)} />
+		{#if list && !firstStart && (list.unread ?? 0) > 0}
 			<Button
 				bind:ref={markButton}
 				variant="ghost"
@@ -391,8 +399,8 @@
 			>
 				<DoubleCheck class="size-5" aria-hidden="true" />
 			</Button>
-		</div>
-	{/if}
+		{/if}
+	</div>
 </div>
 
 <p class="text-muted-foreground text-sm" role="status">{notice}</p>

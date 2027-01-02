@@ -377,5 +377,10 @@
 	"invite_waiting": "Not yet",
 	"invite_remove": "Remove",
 	"invite_remove_of": "Remove the invite of {email}",
-	"invite_kept": "They have signed up, so the invite stays."
+	"invite_kept": "They have signed up, so the invite stays.",
+	"refresh": "Refresh",
+	"refresh_pull": "Pull to refresh",
+	"refresh_release": "Release to refresh",
+	"refreshing": "Refreshing.",
+	"refresh_failed": "Could not refresh."
 }

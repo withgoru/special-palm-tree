@@ -377,5 +377,10 @@
 	"invite_waiting": "가입 전",
 	"invite_remove": "빼기",
 	"invite_remove_of": "{email} 초대 빼기",
-	"invite_kept": "이미 가입해서 뺄 수 없습니다."
+	"invite_kept": "이미 가입해서 뺄 수 없습니다.",
+	"refresh": "새로고침",
+	"refresh_pull": "당겨서 새로고침",
+	"refresh_release": "놓으면 새로고침",
+	"refreshing": "새로고침 중입니다.",
+	"refresh_failed": "새로고침하지 못했습니다."
 }
