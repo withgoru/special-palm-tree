@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import logoDark from '#lib/assets/logo-dark.svg';
+	import logoLight from '#lib/assets/logo-light.svg';
 	import { consent } from '#lib/analytics.svelte.js';
 	import AnalyticsSetting from '#lib/components/AnalyticsSetting.svelte';
 	import LanguageSelect from '#lib/components/LanguageSelect.svelte';
@@ -30,7 +32,12 @@
 
 <div class="flex flex-col gap-8">
 	<header class="flex flex-col items-start gap-3">
-		<h1>Snagfeed</h1>
+		<h1>
+			<picture>
+				<source media="(prefers-color-scheme: dark)" srcset={logoDark} />
+				<img src={logoLight} alt="Snagfeed" width="280" height="68" class="h-auto max-w-full" />
+			</picture>
+		</h1>
 		<p>{m.login_intro()}</p>
 		<Button href={resolve('/login')} class="min-h-11 min-w-28 px-4 text-base">
 			{m.login_title()}
