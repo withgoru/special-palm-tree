@@ -1,3 +1,10 @@
+<p align="center">
+	<picture>
+		<source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+		<img src="docs/images/logo-light.svg" alt="Snagfeed" width="360">
+	</picture>
+</p>
+
 # special-palm-tree
 
 RSS 새 글과 나중에 볼 링크를 한곳에 모으고 Discord로 받아 보는 작은 웹 서비스입니다. 개인용으로 만들었고, 초대한 메일 주소만 가입합니다. 화면은 한국어와 영어입니다.

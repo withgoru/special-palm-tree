@@ -155,7 +155,7 @@ Iconoir를 `@iconify-json/iconoir`로 가져와 빌드에 포함한다(`unplugin
 
 아이콘만 있는 버튼에는 `aria-label`을 붙인다. 장식 아이콘은 `aria-hidden="true"`.
 
-앱 아이콘은 직접 그린 것이다(강조색 바탕에 야자수와 목록 줄). 원본은 `frontend/pwa/icon.svg`, PNG는 `frontend/static/icons/`.
+앱 아이콘과 favicon은 Owner가 생성형 도구로 만든 Snagfeed 로고를 벡터로 옮긴 것이다(남보라→청록 바탕에 낚싯바늘 모양의 S와 피드 물결). 전면 원본은 `frontend/pwa/icon.svg`, 둥근 모서리 판은 `frontend/static/favicon.svg`(`favicon.ico` 함께), PNG는 `frontend/static/icons/`. README의 글자 로고는 `docs/images/`. 화면의 색 토큰은 로고 색을 따르지 않는다.
 
 ## 7. 상태와 문구
 
